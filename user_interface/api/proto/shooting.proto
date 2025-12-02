@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package shooting.v1;
+
+option go_package = "github.com/FoggGhostt/distributed-load-testing-application/gen/shooting/v1;shootingv1";
+
+
+message ShotResult {
+  int64 timestamp_ms = 1;
+  string name = 2;
+  string method = 3;
+  string url = 4;
+  int32 status_code = 5;
+  int64 latency_ms = 6;
+  int64 bytes_in = 7;
+  string error = 8;
+}
+
+message ReportBatchRequest {
+  string test_id = 1;
+  repeated ShotResult results = 2;
+}
+
+message ReportBatchResponse {
+  int32 accepted = 1;
+}
+
+service ShootingCollector {
+  rpc ReportBatch(ReportBatchRequest) returns (ReportBatchResponse);
+}

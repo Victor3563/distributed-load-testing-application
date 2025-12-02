@@ -1,0 +1,36 @@
+version: "3.9"
+
+services:
+  collector:
+    build: .
+    environment:
+      GRPC_ADDR: ":50051"
+      METRICS_ADDR: ":9090"
+      REPORTS_DIR: "/data/reports"
+    ports:
+      - "50051:50051"
+      - "9090:9090"
+    volumes:
+      - ./data:/data
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9091:9090"
+    depends_on:
+      - collector
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
