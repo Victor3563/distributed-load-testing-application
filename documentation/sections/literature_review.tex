@@ -73,8 +73,12 @@ Grafana используется как слой визуализации и и�
 В терминах проекта это означает:
 \begin{itemize}
   \item агенты должны уметь экспортировать метрики в стандартном формате;
+<<<<<<< HEAD
   \item необходимо продумать набор меток (например, \texttt{test\_id}, \texttt{agent\_id}, \texttt{endpoint}, \texttt{status\_code}), 
   чтобы можно было строить срезы (трейсы);
+=======
+  \item необходимо продумать набор меток (например, \texttt{run\_id}, \texttt{agent\_id}, \texttt{endpoint}, \texttt{status\_code}), чтобы можно было строить срезы;
+>>>>>>> 89615ba (add documentation for control-point 1)
   \item графики должны позволять объяснять деградацию: рост latency, рост ошибок, насыщение CPU и т.д.
 \end{itemize}
 
