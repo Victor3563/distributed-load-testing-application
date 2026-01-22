@@ -6,8 +6,8 @@ RUN go mod download
 COPY . .
 
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/collector ./user_interface/cmd/collector
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/smoke-generator ./user_interface/cmd/smoke-generator
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/collector ./internal/grafana_mocks_service/cmd/collector
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/smoke-generator ./internal/grafana_mocks_service/cmd/smoke-generator
 
 FROM gcr.io/distroless/base-debian12:nonroot AS collector
 WORKDIR /

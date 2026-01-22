@@ -1,10 +1,13 @@
+name: distributed-load-testing-application
+
 services:
   collector:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: internal/grafana_mocks_service/Dockerfile
       target: collector
     restart: unless-stopped
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     environment:
       GRPC_ADDR: ":50051"
       METRICS_ADDR: ":9090"
@@ -13,14 +16,14 @@ services:
       - "${COLLECTOR_GRPC_HOST_PORT:-50052}:50051"
       - "${COLLECTOR_METRICS_HOST_PORT:-9090}:9090"
     volumes:
-      - ./data:/data
+      - ../../data:/data
     networks:
       - monitoring
 
   smoke-generator:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: internal/grafana_mocks_service/Dockerfile
       target: smoke-generator
     restart: unless-stopped
     environment:
@@ -43,7 +46,7 @@ services:
       - --storage.tsdb.path=/prometheus
       - --web.enable-lifecycle
     volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     ports:
       - "${PROMETHEUS_HOST_PORT:-9091}:9090"
@@ -68,8 +71,8 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
     volumes:
-      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
-      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
       - "${GRAFANA_HOST_PORT:-3000}:3000"

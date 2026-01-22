@@ -8,17 +8,18 @@
 
 ## Структура
 
-- `docker-compose.yml` - запуск всего стека одной командой
-- `Dockerfile` - multi-stage сборка `collector` и `smoke-generator`
-- `prometheus/prometheus.yml` - scrape-конфиг Prometheus
-- `grafana/provisioning/` - provisioning datasource + dashboards
-- `user_interface/cmd/collector` - gRPC collector + `/metrics`
-- `user_interface/cmd/smoke-generator` - встроенный генератор smoke-метрик
+- `deploy/compose/docker-compose.yml` - основной compose для локального запуска мониторинга
+- `deploy/prometheus/prometheus.yml` - scrape-конфиг Prometheus
+- `deploy/grafana/provisioning/` - provisioning datasource и dashboards
+- `internal/grafana_mocks_service/Dockerfile` - multi-stage сборка `collector` и `smoke-generator`
+- `internal/grafana_mocks_service/cmd/collector` - gRPC collector + `/metrics`
+- `internal/grafana_mocks_service/cmd/smoke-generator` - встроенный генератор smoke-метрик
+- `internal/grafana_mocks_service/internal/` - metrics, reporting и collector logic
 
 ## Быстрый старт
 
 ```bash
-docker compose up -d --build
+HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose -f deploy/compose/docker-compose.yml up -d --build
 ```
 
 После запуска:
@@ -26,6 +27,7 @@ docker compose up -d --build
 - Prometheus: [http://localhost:9091](http://localhost:9091)
 - Collector metrics: [http://localhost:9090/metrics](http://localhost:9090/metrics)
 - Collector gRPC (host): `localhost:50052`
+- Если не передать `HOST_UID` / `HOST_GID`, compose использует `1000:1000` по умолчанию для записи в `data/reports`
 
 ## Что проверить
 
@@ -43,7 +45,7 @@ curl 'http://localhost:9091/api/v1/query?query=histogram_quantile(0.95,sum by (l
 
 ## Конфигурация smoke-generator
 
-Переменные окружения в `docker-compose.yml`:
+Переменные окружения в `deploy/compose/docker-compose.yml`:
 - `COLLECTOR_ADDR` - адрес collector gRPC (`collector:50051`)
 - `SMOKE_TEST_ID` - test_id для synthetic трафика
 - `SMOKE_BATCH_SIZE` - размер одного батча
@@ -54,13 +56,13 @@ curl 'http://localhost:9091/api/v1/query?query=histogram_quantile(0.95,sum by (l
 
 ```bash
 # Логи всех сервисов
-docker compose logs -f
+docker compose -f deploy/compose/docker-compose.yml logs -f
 
 # Логи только генератора
-docker compose logs -f smoke-generator
+docker compose -f deploy/compose/docker-compose.yml logs -f smoke-generator
 
 # Остановить и удалить контейнеры
-docker compose down
+docker compose -f deploy/compose/docker-compose.yml down
 ```
 
 ## Примечания

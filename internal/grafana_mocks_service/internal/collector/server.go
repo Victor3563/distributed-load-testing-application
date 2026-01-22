@@ -5,9 +5,9 @@ import (
 	"log"
 	"time"
 
-	shootingv1 "github.com/FoggGhostt/distributed-load-testing-application/user_interface/gen/shooting/v1"
-	"github.com/FoggGhostt/distributed-load-testing-application/user_interface/internal/metrics"
-	"github.com/FoggGhostt/distributed-load-testing-application/user_interface/internal/reporting"
+	shootingv1 "github.com/FoggGhostt/distributed-load-testing-application/internal/grafana_mocks_service/gen/shooting/v1"
+	"github.com/FoggGhostt/distributed-load-testing-application/internal/grafana_mocks_service/internal/metrics"
+	"github.com/FoggGhostt/distributed-load-testing-application/internal/grafana_mocks_service/internal/reporting"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

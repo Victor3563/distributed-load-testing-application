@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	shootingv1 "github.com/FoggGhostt/distributed-load-testing-application/user_interface/gen/shooting/v1"
+	shootingv1 "github.com/FoggGhostt/distributed-load-testing-application/internal/grafana_mocks_service/gen/shooting/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )

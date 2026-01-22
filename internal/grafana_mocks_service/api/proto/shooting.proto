@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package shooting.v1;
 
-option go_package = "github.com/FoggGhostt/distributed-load-testing-application/gen/shooting/v1;shootingv1";
+option go_package = "github.com/FoggGhostt/distributed-load-testing-application/internal/grafana_mocks_service/gen/shooting/v1;shootingv1";
 
 
 message ShotResult {

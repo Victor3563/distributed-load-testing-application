@@ -8,10 +8,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	shootingv1 "github.com/FoggGhostt/distributed-load-testing-application/user_interface/gen/shooting/v1"
-	"github.com/FoggGhostt/distributed-load-testing-application/user_interface/internal/collector"
-	"github.com/FoggGhostt/distributed-load-testing-application/user_interface/internal/metrics"
-	"github.com/FoggGhostt/distributed-load-testing-application/user_interface/internal/reporting"
+	shootingv1 "github.com/FoggGhostt/distributed-load-testing-application/internal/grafana_mocks_service/gen/shooting/v1"
+	"github.com/FoggGhostt/distributed-load-testing-application/internal/grafana_mocks_service/internal/collector"
+	"github.com/FoggGhostt/distributed-load-testing-application/internal/grafana_mocks_service/internal/metrics"
+	"github.com/FoggGhostt/distributed-load-testing-application/internal/grafana_mocks_service/internal/reporting"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
