@@ -6,6 +6,7 @@ providers:
     folder: "Load testing"
     type: file
     disableDeletion: true
+    allowUiUpdates: false
     updateIntervalSeconds: 10
     options:
-      path: /var/lib/grafana/dashboards
+      path: /etc/grafana/provisioning/dashboards

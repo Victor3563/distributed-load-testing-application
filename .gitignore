@@ -3,6 +3,7 @@
 #
 
 # Go build artifacts
+# Binaries
 *.exe
 *.exe~
 *.dll
@@ -10,15 +11,18 @@
 *.dylib
 *.test
 *.toml
+*.bin
 
-# Test binary, built with `go test -c`
+# Test binaries
 *.test
 
-# Code coverage profiles and other test artifacts
+# Coverage and test artifacts
 *.out
 coverage.*
 *.coverprofile
 profile.cov
+.coverage
+coverage/
 
 # Go workspace file
 go.work
@@ -29,11 +33,36 @@ go.mod
 go.sum
 
 # env file
+# Build outputs
+bin/
+dist/
+build/
+tmp/
+*.log
+
+# Go workspace
+go.work
+go.work.sum
+
+# Env and local overrides
 .env
+.env.*
+!.env.example
 
 # IDE files
 .vscode/
 .idea/
+# Runtime data (reports, local dumps)
+data/reports/
+*.jsonl
+
+# Docker/runtime leftovers
+*.pid
+*.seed
+
+# IDE/editor
+.idea/
+.vscode/
 *.swp
 *.swo
 *~
@@ -49,3 +78,6 @@ build/
 # Temporary files
 tmp/
 temp/
+# OS files
+.DS_Store
+Thumbs.db
