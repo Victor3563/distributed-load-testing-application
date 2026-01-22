@@ -1,0 +1,170 @@
+\documentclass[a4paper,12pt]{extarticle}
+\usepackage{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english,russian]{babel}
+\usepackage{amsmath}
+\usepackage{amsthm}
+\usepackage{amssymb}
+\usepackage{fancyhdr}
+\usepackage{setspace}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{colortbl}
+\usepackage{tikz}
+\usepackage{pgf}
+\usepackage{subcaption}
+\usepackage{listings}
+\usepackage{indentfirst}
+\usepackage[colorlinks,citecolor=blue,linkcolor=blue,bookmarks=false,hypertexnames=true, urlcolor=blue]{hyperref} 
+\usepackage{indentfirst}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage[flushleft]{threeparttable}
+\usepackage{tablefootnote}
+\usepackage{pdfpages}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{trees}
+\usepackage{newunicodechar}
+\usepackage{graphicx} % Обязательно для использования \resizebox
+\usepackage{tikz}
+\usepackage{hyperref}
+\usepackage{listings}
+\usetikzlibrary{arrows.meta, positioning}
+
+\newunicodechar{├}{\texttt{├}}
+\newunicodechar{─}{\texttt{─}}
+\newunicodechar{│}{\texttt{│}}
+\newunicodechar{└}{\texttt{└}}
+
+\usepackage{csquotes}
+\usepackage[backend=biber,style=numeric]{biblatex}
+\addbibresource{refs.bib}
+
+\usepackage{chngcntr} % нумерация графиков и таблиц по секциям
+\counterwithin{table}{section}
+\counterwithin{figure}{section}
+
+\graphicspath{{graphics/}}%путь к рисункам
+
+\usepackage{pdflscape}
+
+\makeatletter
+\renewcommand{\@biblabel}[1]{#1.} % Заменяем библиографию с квадратных скобок на точку:
+\makeatother
+
+\geometry{left=2.5cm}% левое поле ГОСТ!!!
+\geometry{right=1cm}% правое поле
+\geometry{top=2cm}% верхнее поле ГОСТ!!!
+\geometry{bottom=2cm}% нижнее поле ГОСТ!!!
+\renewcommand{\baselinestretch}{1.5} % междустрочный интервал
+
+
+\newcommand{\bibref}[2]{\hyperlink{#1}{#2}} % biblabel, authors, year
+\addto\captionsrussian{\def\refname{Список литературы}} 
+
+\newcommand{\m}{\hspace{1pt}}
+\newcommand{\mm}{\hspace{4pt}}
+
+\renewcommand{\theenumi}{\arabic{enumi}}% Меняем везде перечисления на цифра.цифра
+\renewcommand{\labelenumi}{\arabic{enumi}}% Меняем везде перечисления на цифра.цифра
+\renewcommand{\theenumii}{.\arabic{enumii}}% Меняем везде перечисления на цифра.цифра
+\renewcommand{\labelenumii}{\arabic{enumi}.\arabic{enumii}.}% Меняем везде перечисления на цифра.цифра
+\renewcommand{\theenumiii}{.\arabic{enumiii}}% Меняем везде перечисления на цифра.цифра
+\renewcommand{\labelenumiii}{\arabic{enumi}.\arabic{enumii}.\arabic{enumiii}.}% Меняем везде перечисления на цифра.цифра
+
+\usepackage{Style/code}
+
+% -------------------------------------------------------------
+
+% ---------- Engine-aware language & fonts ----------
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T2A]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage[russian]{babel}
+\else
+  \usepackage{fontspec}
+  \usepackage{polyglossia}
+  \setmainlanguage{russian}
+  \setotherlanguage{english}
+  \setmainfont{DejaVu Serif}
+  \setsansfont{DejaVu Sans}
+  \setmonofont{DejaVu Sans Mono}
+\fi
+
+\usepackage{indentfirst}
+\usepackage{microtype}
+
+% ---------- Graphics, tables ----------
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+
+% ---------- Math / code ----------
+\usepackage{amsmath,amssymb}
+\usepackage{listings}
+\usepackage{xcolor}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  columns=fullflexible,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{black},
+  showstringspaces=false
+}
+
+
+% ---------- Listings: YAML language (minimal) ----------
+\lstdefinelanguage{yaml}{
+  sensitive=true,
+  morecomment=[l]{\#},
+  morestring=[b]",
+  morestring=[b]',
+  keywords={true,false,null,yes,no},
+  keywordstyle=\bfseries,
+}
+
+% ---------- Diagrams ----------
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+
+
+
+% -------------------------------------------------------------
+
+\begin{document}
+\renewcommand{\thelstlisting}{\thesection.\arabic{lstlisting}}
+
+% \input{title.tex}% это титульный лист
+% \includepdf{new_title.pdf}
+% \includepdf[pages=-, pagecommand={\thispagestyle{empty}}]{new_title.pdf}
+
+\includepdf{title.pdf}
+
+\newpage
+\setcounter{page}{2}
+{
+	\hypersetup{linkcolor=black}
+	\tableofcontents
+}
+\newpage
+\input{sections/annotation}
+\newpage
+\input{sections/introduction}
+\input{sections/problem_statement}
+\input{sections/system_description}
+\input{sections/literature_review}
+\input{sections/work_plan}
+
+
+\newpage 
+\nocite{*}
+\printbibliography[heading=bibintoc]
+
+\end{document}
