@@ -132,7 +132,7 @@
 
 % ---------- Diagrams ----------
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+\usetikzlibrary{arrows.meta,calc}
 
 
 
@@ -142,7 +142,7 @@
 \renewcommand{\thelstlisting}{\thesection.\arabic{lstlisting}}
 
 % \input{title.tex}% это титульный лист
-% \includepdf{new_title.pdf}
+\includepdf{title-cp1.pdf}
 % \includepdf[pages=-, pagecommand={\thispagestyle{empty}}]{new_title.pdf}
 
 \includepdf{title.pdf}
@@ -158,7 +158,8 @@
 \newpage
 \input{sections/introduction}
 \input{sections/problem_statement}
-% \input{sections/system_description}
+\input{sections/system_description}
+\input{sections/system_architecture}
 \input{sections/literature_review}
 \input{sections/work_plan}
 
