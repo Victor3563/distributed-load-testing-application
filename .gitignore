@@ -46,6 +46,25 @@ build/
 # Log files
 *.log
 
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.toc
+*.out
+*.run.xml
+*.lof
+*.lot
+*.nav
+*.snm
+*.vrb
+*.xdv
+*.DS_Store
+
 # Temporary files
 tmp/
 temp/
