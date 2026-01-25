@@ -11,25 +11,21 @@
 *.test
 *.toml
 
-# Test binary, built with `go test -c`
-*.test
-
 # Code coverage profiles and other test artifacts
 *.out
 coverage.*
 *.coverprofile
 profile.cov
+.coverage
+coverage/
 
 # Go workspace file
 go.work
 go.work.sum
 
-# Go modules
-go.mod
-go.sum
-
 # env file
 .env
+.env.*
 
 # IDE files
 .vscode/
@@ -63,8 +59,22 @@ build/
 *.snm
 *.vrb
 *.xdv
-*.DS_Store
 
 # Temporary files
 tmp/
 temp/
+
+# Runtime data (reports, local dumps)
+data/reports/
+*.jsonl
+
+# Docker/runtime leftovers
+*.pid
+*.seed
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local LaTeX / docs output at repo root (canonical sources live under documentation/)
+system_architecture.pdf

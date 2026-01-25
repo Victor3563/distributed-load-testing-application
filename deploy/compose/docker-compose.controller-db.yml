@@ -1,0 +1,44 @@
+name: controller-db
+
+services:
+  controller-postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${CONTROLLER_DB_NAME:-controller}"
+      POSTGRES_USER: "${CONTROLLER_DB_USER:-controller}"
+      POSTGRES_PASSWORD: "${CONTROLLER_DB_PASSWORD:-controller}"
+    ports:
+      - "${CONTROLLER_DB_HOST_PORT:-5432}:5432"
+    volumes:
+      - controller-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - controller-db
+
+  controller-db-migrations:
+    build:
+      context: ../..
+      dockerfile: deploy/controller-postgres/Dockerfile
+    depends_on:
+      controller-postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgres://${CONTROLLER_DB_USER:-controller}:${CONTROLLER_DB_PASSWORD:-controller}@controller-postgres:5432/${CONTROLLER_DB_NAME:-controller}?sslmode=disable"
+    volumes:
+      - ../../db/migrations/controller:/migrations:ro
+    restart: "no"
+    networks:
+      - controller-db
+
+networks:
+  controller-db:
+    driver: bridge
+
+volumes:
+  controller-postgres-data:
