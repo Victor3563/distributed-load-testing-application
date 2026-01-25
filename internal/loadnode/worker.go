@@ -34,6 +34,7 @@ type WorkerConfig struct {
 	Reader       MessageReader
 	StateMachine *StateMachine
 	Preparer     Preparer
+	Notifier     StatusNotifier
 }
 
 type Worker struct {
@@ -41,6 +42,7 @@ type Worker struct {
 	reader       MessageReader
 	stateMachine *StateMachine
 	preparer     Preparer
+	notifier     StatusNotifier
 }
 
 func NewWorker(cfg WorkerConfig) (*Worker, error) {
@@ -64,6 +66,7 @@ func NewWorker(cfg WorkerConfig) (*Worker, error) {
 		reader:       cfg.Reader,
 		stateMachine: cfg.StateMachine,
 		preparer:     preparer,
+		notifier:     cfg.Notifier,
 	}, nil
 }
 
@@ -113,6 +116,13 @@ func (w *Worker) PollOnce(ctx context.Context) error {
 	return nil
 }
 
+func (w *Worker) notifyStatus(ctx context.Context, runID string, state State) error {
+	if w.notifier == nil {
+		return nil
+	}
+	return w.notifier.NotifyStatus(ctx, w.nodeID, runID, state, "")
+}
+
 func (w *Worker) processMessage(ctx context.Context, message Message) error {
 	var assignment Assignment
 	if err := json.Unmarshal(message.Value, &assignment); err != nil {
@@ -131,12 +141,20 @@ func (w *Worker) processMessage(ctx context.Context, message Message) error {
 		return err
 	}
 
+	if err := w.notifyStatus(ctx, assignment.RunID, StatePreparing); err != nil {
+		return fmt.Errorf("notify preparing: %w", err)
+	}
+
 	if err := w.preparer.Prepare(ctx, assignment); err != nil {
 		return fmt.Errorf("prepare assignment: %w", err)
 	}
 
 	if err := w.stateMachine.MarkReady(); err != nil {
 		return err
+	}
+
+	if err := w.notifyStatus(ctx, assignment.RunID, StateReady); err != nil {
+		return fmt.Errorf("notify ready: %w", err)
 	}
 
 	return nil
