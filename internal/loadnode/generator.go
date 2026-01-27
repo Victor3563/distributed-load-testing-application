@@ -9,6 +9,12 @@ import (
 	"time"
 )
 
+// minPacingTick is the minimum wall-clock interval between scheduler wake-ups.
+// When TargetRPS would imply a per-request spacing smaller than this (high RPS),
+// the scheduler emits multiple tickets per tick and keeps fractional remainder in
+// ticketsAcc so the average rate matches TargetRPS.
+const minPacingTick = time.Millisecond
+
 // Metrics holds runtime counters collected during load generation.
 type Metrics struct {
 	TotalRequests int64         `json:"totalRequests"`
@@ -109,7 +115,8 @@ func (g *Generator) runMethod(ctx context.Context, method *PreparedMethod) error
 	}
 
 	start := time.Now()
-	nextSend := start
+	lastTick := start
+	var ticketsAcc float64
 
 	for {
 		elapsed := time.Since(start)
@@ -125,23 +132,13 @@ func (g *Generator) runMethod(ctx context.Context, method *PreparedMethod) error
 				workerWg.Wait()
 				return ctx.Err()
 			case <-time.After(50 * time.Millisecond):
-				continue
 			}
+			lastTick = time.Now()
+			continue
 		}
 
-		interval := time.Duration(float64(time.Second) / rps)
-		if interval < time.Microsecond {
-			interval = time.Microsecond
-		}
-		nextSend = nextSend.Add(interval)
-
-		// Prevent excessive burst after stall: cap catch-up to 1 s
-		now := time.Now()
-		if nextSend.Before(now.Add(-time.Second)) {
-			nextSend = now
-		}
-
-		wait := time.Until(nextSend)
+		nextBoundary := lastTick.Add(minPacingTick)
+		wait := time.Until(nextBoundary)
 		if wait > 0 {
 			select {
 			case <-ctx.Done():
@@ -152,12 +149,30 @@ func (g *Generator) runMethod(ctx context.Context, method *PreparedMethod) error
 			}
 		}
 
-		select {
-		case tickets <- struct{}{}:
-		case <-ctx.Done():
-			close(tickets)
-			workerWg.Wait()
-			return ctx.Err()
+		now := time.Now()
+		dt := now.Sub(lastTick)
+		if dt > time.Second {
+			dt = time.Second
+		}
+		lastTick = now
+
+		rps = rc.TargetRPS(time.Since(start))
+		if rps <= 0 {
+			continue
+		}
+
+		ticketsAcc += rps * dt.Seconds()
+		n := int(ticketsAcc)
+		ticketsAcc -= float64(n)
+
+		for i := 0; i < n; i++ {
+			select {
+			case tickets <- struct{}{}:
+			case <-ctx.Done():
+				close(tickets)
+				workerWg.Wait()
+				return ctx.Err()
+			}
 		}
 	}
 
