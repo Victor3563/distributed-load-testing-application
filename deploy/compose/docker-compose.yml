@@ -1,0 +1,91 @@
+name: distributed-load-testing-application
+
+services:
+  collector:
+    build:
+      context: ../..
+      dockerfile: internal/grafana_mocks_service/Dockerfile
+      target: collector
+    restart: unless-stopped
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      GRPC_ADDR: ":50051"
+      METRICS_ADDR: ":9090"
+      REPORTS_DIR: "/data/reports"
+    ports:
+      - "${COLLECTOR_GRPC_HOST_PORT:-50052}:50051"
+      - "${COLLECTOR_METRICS_HOST_PORT:-9090}:9090"
+    volumes:
+      - ../../data:/data
+    networks:
+      - monitoring
+
+  smoke-generator:
+    build:
+      context: ../..
+      dockerfile: internal/grafana_mocks_service/Dockerfile
+      target: smoke-generator
+    restart: unless-stopped
+    environment:
+      COLLECTOR_ADDR: "collector:50051"
+      SMOKE_TEST_ID: "smoke-demo"
+      SMOKE_BATCH_SIZE: "12"
+      SMOKE_INTERVAL: "2s"
+      SMOKE_REQUEST_TIMEOUT: "5s"
+    depends_on:
+      collector:
+        condition: service_started
+    networks:
+      - monitoring
+
+  prometheus:
+    image: prom/prometheus@sha256:1f0f50f06acaceb0f5670d2c8a658a599affe7b0d8e78b898c1035653849a702
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${PROMETHEUS_HOST_PORT:-9091}:9090"
+    depends_on:
+      collector:
+        condition: service_started
+      smoke-generator:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana@sha256:ba93c9d192e58b23e064c7f501d453426ccf4a85065bf25b705ab1e98602bfb1
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ../grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_HOST_PORT:-3000}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    networks:
+      - monitoring
+
+networks:
+  monitoring:
+    driver: bridge
+
+volumes:
+  grafana-data:
+  prometheus-data:
