@@ -1,4 +1,4 @@
-# distributed-load-testing-application
+# Distributed Load Testing Application
 
 Минимальный мониторинговый стек для сбора и визуализации результатов нагрузочного тестирования:
 - `collector` принимает gRPC батчи результатов и экспортирует Prometheus-метрики
