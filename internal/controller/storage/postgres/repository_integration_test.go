@@ -53,6 +53,20 @@ func TestRepositoryCreateRunAndListIntegration(t *testing.T) {
 		t.Fatal("GetRun().ConfigurationHash should not be empty")
 	}
 
+	runDetails, err := repo.GetRunDetails(ctx, result.RunID)
+	if err != nil {
+		t.Fatalf("GetRunDetails() error = %v", err)
+	}
+	if runDetails.ID != result.RunID {
+		t.Fatalf("GetRunDetails().ID = %q, want %q", runDetails.ID, result.RunID)
+	}
+	if len(runDetails.Configuration.Tasks) != 1 {
+		t.Fatalf("GetRunDetails().Configuration.Tasks count = %d, want 1", len(runDetails.Configuration.Tasks))
+	}
+	if runDetails.Configuration.Tasks[0].Name != request.Tasks[0].Name {
+		t.Fatalf("GetRunDetails().Configuration.Tasks[0].Name = %q, want %q", runDetails.Configuration.Tasks[0].Name, request.Tasks[0].Name)
+	}
+
 	runs, err := repo.ListRuns(ctx, ListRunsOptions{Limit: 10})
 	if err != nil {
 		t.Fatalf("ListRuns() error = %v", err)
@@ -197,6 +211,23 @@ func TestRepositoryHeartbeatStateAndResultsIntegration(t *testing.T) {
 	}
 	if finalState != "finished" {
 		t.Fatalf("node final_state = %q, want %q", finalState, "finished")
+	}
+
+	runResults, err := repo.GetRunResults(ctx, run.RunID)
+	if err != nil {
+		t.Fatalf("GetRunResults() error = %v", err)
+	}
+	if !runResults.ResultAvailable {
+		t.Fatal("GetRunResults().ResultAvailable = false, want true")
+	}
+	if runResults.FinalStatus == nil || *runResults.FinalStatus != "finished" {
+		t.Fatalf("GetRunResults().FinalStatus = %#v, want %q", runResults.FinalStatus, "finished")
+	}
+	if len(runResults.NodeResults) != 1 {
+		t.Fatalf("GetRunResults().NodeResults count = %d, want 1", len(runResults.NodeResults))
+	}
+	if runResults.NodeResults[0].NodeKey != "node-1" {
+		t.Fatalf("GetRunResults().NodeResults[0].NodeKey = %q, want %q", runResults.NodeResults[0].NodeKey, "node-1")
 	}
 }
 

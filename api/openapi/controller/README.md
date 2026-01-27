@@ -3,6 +3,11 @@
 Исходная спецификация:
 - `schemes/api/load_configuration.yaml`
 
+Она описывает user-facing API контроллера:
+- создание прогона из конфигурации нагрузки
+- список прогонов
+- детали прогона
+- результаты прогона
 Сгенерированные артефакты:
 - `gen/openapi/controller/load_configuration.gen.go`
 

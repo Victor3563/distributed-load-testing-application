@@ -10,11 +10,35 @@ import (
 )
 
 type stubLoadConfigurationStore struct {
-	createRunFunc func(ctx context.Context, input postgres.CreateRunInput) (postgres.CreateRunResult, error)
+	createRunFunc     func(ctx context.Context, input postgres.CreateRunInput) (postgres.CreateRunResult, error)
+	listRunsFunc      func(ctx context.Context, options postgres.ListRunsOptions) ([]postgres.RunSummary, error)
+	getRunDetailsFunc func(ctx context.Context, runID string) (postgres.RunDetails, error)
+	getRunResultsFunc func(ctx context.Context, runID string) (postgres.RunResults, error)
 }
 
 func (s stubLoadConfigurationStore) CreateRun(ctx context.Context, input postgres.CreateRunInput) (postgres.CreateRunResult, error) {
 	return s.createRunFunc(ctx, input)
+}
+
+func (s stubLoadConfigurationStore) ListRuns(ctx context.Context, options postgres.ListRunsOptions) ([]postgres.RunSummary, error) {
+	if s.listRunsFunc == nil {
+		return nil, nil
+	}
+	return s.listRunsFunc(ctx, options)
+}
+
+func (s stubLoadConfigurationStore) GetRunDetails(ctx context.Context, runID string) (postgres.RunDetails, error) {
+	if s.getRunDetailsFunc == nil {
+		return postgres.RunDetails{}, nil
+	}
+	return s.getRunDetailsFunc(ctx, runID)
+}
+
+func (s stubLoadConfigurationStore) GetRunResults(ctx context.Context, runID string) (postgres.RunResults, error) {
+	if s.getRunResultsFunc == nil {
+		return postgres.RunResults{}, nil
+	}
+	return s.getRunResultsFunc(ctx, runID)
 }
 
 func TestLoadConfigurationSuccess(t *testing.T) {
@@ -50,6 +74,9 @@ func TestLoadConfigurationSuccess(t *testing.T) {
 	}
 	if len(response.Tasks) != 1 || response.Tasks[0] != "task-1" {
 		t.Fatalf("unexpected response tasks: %#v", response.Tasks)
+	}
+	if response.RunId != "run-1" {
+		t.Fatalf("unexpected response run id: %q", response.RunId)
 	}
 	if storedRequest.Tasks[0].Name != request.Tasks[0].Name {
 		t.Fatalf("request was not passed to store: got task %q want %q", storedRequest.Tasks[0].Name, request.Tasks[0].Name)

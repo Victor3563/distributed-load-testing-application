@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/oapi-codegen/runtime"
@@ -62,6 +63,84 @@ func (e MethodMethod) Valid() bool {
 	case POST:
 		return true
 	case PUT:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NodeState.
+const (
+	NodeStateCreated   NodeState = "created"
+	NodeStateFailed    NodeState = "failed"
+	NodeStateFinished  NodeState = "finished"
+	NodeStatePreparing NodeState = "preparing"
+	NodeStateReady     NodeState = "ready"
+	NodeStateRunning   NodeState = "running"
+	NodeStateSkipped   NodeState = "skipped"
+	NodeStateTimedOut  NodeState = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the NodeState enum.
+func (e NodeState) Valid() bool {
+	switch e {
+	case NodeStateCreated:
+		return true
+	case NodeStateFailed:
+		return true
+	case NodeStateFinished:
+		return true
+	case NodeStatePreparing:
+		return true
+	case NodeStateReady:
+		return true
+	case NodeStateRunning:
+		return true
+	case NodeStateSkipped:
+		return true
+	case NodeStateTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunStatus.
+const (
+	RunStatusCancelled       RunStatus = "cancelled"
+	RunStatusCreated         RunStatus = "created"
+	RunStatusFailed          RunStatus = "failed"
+	RunStatusFinished        RunStatus = "finished"
+	RunStatusQueued          RunStatus = "queued"
+	RunStatusReady           RunStatus = "ready"
+	RunStatusRunning         RunStatus = "running"
+	RunStatusStarting        RunStatus = "starting"
+	RunStatusValidated       RunStatus = "validated"
+	RunStatusWaitingForNodes RunStatus = "waiting_for_nodes"
+)
+
+// Valid indicates whether the value is a known member of the RunStatus enum.
+func (e RunStatus) Valid() bool {
+	switch e {
+	case RunStatusCancelled:
+		return true
+	case RunStatusCreated:
+		return true
+	case RunStatusFailed:
+		return true
+	case RunStatusFinished:
+		return true
+	case RunStatusQueued:
+		return true
+	case RunStatusReady:
+		return true
+	case RunStatusRunning:
+		return true
+	case RunStatusStarting:
+		return true
+	case RunStatusValidated:
+		return true
+	case RunStatusWaitingForNodes:
 		return true
 	default:
 		return false
@@ -125,6 +204,9 @@ type Header struct {
 	Value string `json:"value"`
 }
 
+// JsonObject defines model for JsonObject.
+type JsonObject map[string]interface{}
+
 // LinearRampLoadProfile Линейный рост — RPS плавно растёт (или падает) от `startRps` до `endRps` за `rampDurationSeconds`.
 type LinearRampLoadProfile struct {
 	EndRps float32 `json:"endRps"`
@@ -141,6 +223,12 @@ type LinearRampLoadProfile struct {
 // LinearRampLoadProfileProfileType defines model for LinearRampLoadProfile.ProfileType.
 type LinearRampLoadProfileProfileType string
 
+// ListRunsResponse defines model for ListRunsResponse.
+type ListRunsResponse struct {
+	Limit int          `json:"limit"`
+	Runs  []RunSummary `json:"runs"`
+}
+
 // LoadConfigurationRequest defines model for LoadConfigurationRequest.
 type LoadConfigurationRequest struct {
 	Tasks []Task `json:"tasks"`
@@ -148,6 +236,8 @@ type LoadConfigurationRequest struct {
 
 // LoadConfigurationResponse defines model for LoadConfigurationResponse.
 type LoadConfigurationResponse struct {
+	// RunId Created run identifier.
+	RunId string   `json:"runId"`
 	Tasks []string `json:"tasks"`
 }
 
@@ -173,6 +263,24 @@ type Method struct {
 // MethodMethod defines model for Method.Method.
 type MethodMethod string
 
+// NodeRunResult defines model for NodeRunResult.
+type NodeRunResult struct {
+	AdvertisedAddr     *string    `json:"advertisedAddr,omitempty"`
+	Artifacts          JsonObject `json:"artifacts"`
+	CompletedAt        *time.Time `json:"completedAt,omitempty"`
+	DisplayName        *string    `json:"displayName,omitempty"`
+	FailedRequests     *int64     `json:"failedRequests,omitempty"`
+	FinalState         NodeState  `json:"finalState"`
+	NodeKey            string     `json:"nodeKey"`
+	ReportLocation     *string    `json:"reportLocation,omitempty"`
+	SuccessfulRequests *int64     `json:"successfulRequests,omitempty"`
+	Summary            JsonObject `json:"summary"`
+	TotalRequests      *int64     `json:"totalRequests,omitempty"`
+}
+
+// NodeState defines model for NodeState.
+type NodeState string
+
 // QueryParameter defines model for QueryParameter.
 type QueryParameter struct {
 	// Name Query parameter name (without leading `?` or `&`).
@@ -180,6 +288,58 @@ type QueryParameter struct {
 
 	// Value Query parameter value. Use repeated entries if the same name appears multiple times.
 	Value string `json:"value"`
+}
+
+// RunDetailsResponse defines model for RunDetailsResponse.
+type RunDetailsResponse struct {
+	CancelledAt          *time.Time               `json:"cancelledAt,omitempty"`
+	Configuration        LoadConfigurationRequest `json:"configuration"`
+	ConfigurationHash    *string                  `json:"configurationHash,omitempty"`
+	ConfigurationVersion string                   `json:"configurationVersion"`
+	CreatedAt            time.Time                `json:"createdAt"`
+	ExpectedNodeCount    int                      `json:"expectedNodeCount"`
+	FinishedAt           *time.Time               `json:"finishedAt,omitempty"`
+	Id                   string                   `json:"id"`
+	Metadata             JsonObject               `json:"metadata"`
+	ReadyTimeoutSeconds  *int                     `json:"readyTimeoutSeconds,omitempty"`
+	RequestedBy          *string                  `json:"requestedBy,omitempty"`
+	ResultSummary        JsonObject               `json:"resultSummary"`
+	ScenarioVersion      *string                  `json:"scenarioVersion,omitempty"`
+	ScheduledAt          *time.Time               `json:"scheduledAt,omitempty"`
+	SelectedNodeCount    int                      `json:"selectedNodeCount"`
+	StartCommandSentAt   *time.Time               `json:"startCommandSentAt,omitempty"`
+	StartedAt            *time.Time               `json:"startedAt,omitempty"`
+	Status               RunStatus                `json:"status"`
+	TaskCount            int                      `json:"taskCount"`
+}
+
+// RunResultsResponse defines model for RunResultsResponse.
+type RunResultsResponse struct {
+	Artifacts          JsonObject      `json:"artifacts"`
+	CompletedAt        *time.Time      `json:"completedAt,omitempty"`
+	FailedRequests     *int64          `json:"failedRequests,omitempty"`
+	FinalStatus        *RunStatus      `json:"finalStatus,omitempty"`
+	NodeResults        []NodeRunResult `json:"nodeResults"`
+	ResultAvailable    bool            `json:"resultAvailable"`
+	RunId              string          `json:"runId"`
+	Status             RunStatus       `json:"status"`
+	SuccessfulRequests *int64          `json:"successfulRequests,omitempty"`
+	Summary            JsonObject      `json:"summary"`
+	TotalRequests      *int64          `json:"totalRequests,omitempty"`
+}
+
+// RunStatus defines model for RunStatus.
+type RunStatus string
+
+// RunSummary defines model for RunSummary.
+type RunSummary struct {
+	ConfigurationHash string     `json:"configurationHash"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	FinishedAt        *time.Time `json:"finishedAt,omitempty"`
+	Id                string     `json:"id"`
+	StartedAt         *time.Time `json:"startedAt,omitempty"`
+	Status            RunStatus  `json:"status"`
+	TaskCount         int        `json:"taskCount"`
 }
 
 // SpikeLoadProfile Кратковременный всплеск — базовый RPS, затем пик `spikeRps` на `spikeDurationSeconds`, затем возврат к базовому уровню в течение `cooldownDurationSeconds` (или аналогичная семантика на стороне контроллера).
@@ -239,11 +399,35 @@ type UniformLoadProfile struct {
 // UniformLoadProfileProfileType defines model for UniformLoadProfile.ProfileType.
 type UniformLoadProfileProfileType string
 
+// ActorHeader defines model for ActorHeader.
+type ActorHeader = string
+
+// LimitQuery defines model for LimitQuery.
+type LimitQuery = int
+
+// RunIdPath defines model for RunIdPath.
+type RunIdPath = string
+
 // BadRequest defines model for BadRequest.
 type BadRequest = ErrorResponse
 
 // InternalServerError defines model for InternalServerError.
 type InternalServerError = ErrorResponse
+
+// NotFound defines model for NotFound.
+type NotFound = ErrorResponse
+
+// LoadConfigurationParams defines parameters for LoadConfiguration.
+type LoadConfigurationParams struct {
+	// XActor Optional actor name recorded as the initiator of the run.
+	XActor *ActorHeader `json:"X-Actor,omitempty"`
+}
+
+// ListRunsParams defines parameters for ListRuns.
+type ListRunsParams struct {
+	// Limit Maximum number of recent runs to return.
+	Limit *LimitQuery `form:"limit,omitempty" json:"limit,omitempty"`
+}
 
 // LoadConfigurationJSONRequestBody defines body for LoadConfiguration for application/json ContentType.
 type LoadConfigurationJSONRequestBody = LoadConfigurationRequest
@@ -399,9 +583,18 @@ func (t *LoadProfile) UnmarshalJSON(b []byte) error {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// Load configuration
+	// Create a new run from the provided load configuration
 	// (POST /api/v1/controller/load-configuration)
-	LoadConfiguration(w http.ResponseWriter, r *http.Request)
+	LoadConfiguration(w http.ResponseWriter, r *http.Request, params LoadConfigurationParams)
+	// List recent runs
+	// (GET /api/v1/controller/runs)
+	ListRuns(w http.ResponseWriter, r *http.Request, params ListRunsParams)
+	// Get run details
+	// (GET /api/v1/controller/runs/{runId})
+	GetRun(w http.ResponseWriter, r *http.Request, runId RunIdPath)
+	// Get run results if available
+	// (GET /api/v1/controller/runs/{runId}/results)
+	GetRunResults(w http.ResponseWriter, r *http.Request, runId RunIdPath)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -416,6 +609,96 @@ type MiddlewareFunc func(http.Handler) http.Handler
 // LoadConfiguration operation middleware
 func (siw *ServerInterfaceWrapper) LoadConfiguration(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params LoadConfigurationParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Actor" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Actor")]; found {
+		var XActor ActorHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Actor", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Actor", valueList[0], &XActor, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Actor", Err: err})
+			return
+		}
+
+		params.XActor = &XActor
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LoadConfiguration(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRuns operation middleware
+func (siw *ServerInterfaceWrapper) ListRuns(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRunsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRuns(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRun operation middleware
+func (siw *ServerInterfaceWrapper) GetRun(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "runId" -------------
+	var runId RunIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", r.PathValue("runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
@@ -423,7 +706,38 @@ func (siw *ServerInterfaceWrapper) LoadConfiguration(w http.ResponseWriter, r *h
 	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.LoadConfiguration(w, r)
+		siw.Handler.GetRun(w, r, runId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRunResults operation middleware
+func (siw *ServerInterfaceWrapper) GetRunResults(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "runId" -------------
+	var runId RunIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", r.PathValue("runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRunResults(w, r, runId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -554,6 +868,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/controller/load-configuration", wrapper.LoadConfiguration)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/controller/runs", wrapper.ListRuns)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/controller/runs/{runId}", wrapper.GetRun)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/controller/runs/{runId}/results", wrapper.GetRunResults)
 
 	return m
 }
@@ -561,41 +878,58 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
-	"AP//HWhw5RsbAAA=",
+	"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",
+	"//+y436ehjEAAA==",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file
