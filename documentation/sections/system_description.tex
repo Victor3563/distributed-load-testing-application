@@ -1,0 +1,154 @@
+\section{Описание разрабатываемой системы}
+\subsection{Общая идея}
+Система состоит из центрального компонента (контроллер) и набора агентских узлов (agents), которые непосредственно генерируют нагрузку.
+Контроллер отвечает за:
+\begin{itemize}
+  \item приём конфигурации прогона;
+  \item распределение задач по агентам;
+  \item сбор статусов и агрегированных результатов;
+  \item сохранение метаданных прогона и формирование отчёта.
+\end{itemize}
+
+Агент отвечает за:
+\begin{itemize}
+  \item получение ``плана нагрузки'' от контроллера;
+  \item генерацию запросов к целевой системе;
+  \item локальный сбор метрик и их экспорт в Prometheus;
+  \item отправку итоговых агрегатов контроллеру.
+\end{itemize}
+
+\subsection{Архитектура компонентов}
+На рис.~\ref{fig:arch} показана логическая архитектура прототипа.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners, align=center, minimum width=32mm, minimum height=9mm},
+  smallbox/.style={draw, rounded corners, align=center, minimum width=28mm, minimum height=8.5mm},
+  arrow/.style={-Latex, thick},
+  lab/.style={font=\scriptsize, fill=white, inner sep=1pt}
+]
+\node[box] (cli) {CLI\\контроллера};
+\node[box, right=22mm of cli] (controller) {Контроллер\\(оркестратор)};
+\node[smallbox, below=12mm of controller] (db) {PostgreSQL\\(прогоны, итоги)};
+\node[smallbox, above=12mm of controller] (report) {Report\\generator};
+
+\node[box, right=28mm of controller, yshift=12mm] (agent1) {Агент 1\\(генератор)};
+\node[box, right=28mm of controller, yshift=-12mm] (agent2) {Агент 2\\(генератор)};
+\node[smallbox, right=25mm of agent1, yshift=-12mm] (sut) {SUT\\(тестируемая\\система)};
+
+\node[smallbox, below=18mm of sut] (prom) {Prometheus};
+\node[smallbox, below=10mm of prom] (graf) {Grafana};
+
+\draw[arrow] (cli) -- node[midway, above, lab]{команды/конфиг} (controller);
+\draw[arrow] (controller) -- node[midway, above, lab]{run plan} (agent1);
+\draw[arrow] (controller) -- node[midway, above, lab]{run plan} (agent2);
+
+\draw[arrow] (agent1) -- node[midway, above, lab]{HTTP запросы} (sut);
+\draw[arrow] (agent2) -- node[midway, above, lab]{HTTP запросы} (sut);
+
+\draw[arrow] (agent1) |- node[pos=0.55, above right, lab]{/metrics} (prom);
+\draw[arrow] (agent2) |- node[pos=0.55, above right, lab]{/metrics} (prom);
+\draw[arrow] (prom) -- (graf);
+
+\draw[arrow] (controller) -- (db);
+\draw[arrow] (controller) -- (report);
+
+\end{tikzpicture}%
+}
+\caption{Логическая архитектура distributed-load-testing-application}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Жизненный цикл прогона}
+Прогон нагрузки (run) проходит следующие стадии:
+\begin{enumerate}
+  \item \textbf{Подготовка}: контроллер валидирует конфигурацию, создаёт запись о прогоне в БД и формирует план нагрузки.
+  \item \textbf{Распределение}: контроллер отправляет агентам план и ждёт подтверждения готовности.
+  \item \textbf{Разгон}: агенты начинают генерацию с небольшого уровня (smoke), чтобы проверить доступность SUT и корректность сценария.
+  \item \textbf{Основная фаза}: агенты выполняют профиль нагрузки (например, ступени RPS).
+  \item \textbf{Завершение}: агенты останавливают генерацию, вычисляют агрегаты и отправляют их контроллеру.
+  \item \textbf{Отчёт}: контроллер агрегирует результаты по всем агентам, сохраняет итоги и формирует отчёт.
+\end{enumerate}
+
+\subsection{Формат конфигурации теста}
+Конфигурация в MVP хранится в YAML (по аналогии с практикой DevOps-инструментов).
+Пример основных полей (сокращённо):
+
+\begin{lstlisting}[language=yaml,caption={Пример конфигурации прогона (фрагмент)}]
+run:
+  name: "smoke-login"
+  duration_sec: 300
+target:
+  base_url: "http://sut:8080"
+load_profile:
+  type: "steps"
+  steps:
+    - { rps: 50,  hold_sec: 60 }
+    - { rps: 100, hold_sec: 120 }
+    - { rps: 150, hold_sec: 120 }
+scenario:
+  type: "http"
+  requests:
+    - { method: "GET", path: "/health", weight: 1 }
+    - { method: "POST", path: "/login", weight: 3 }
+thresholds:
+  p95_ms: 300
+  error_rate: 0.01
+\end{lstlisting}
+
+С точки зрения архитектуры, важно отделить \textbf{описание сценария} от \textbf{профиля нагрузки}.
+Сценарий определяет, \emph{какие} запросы выполняются и с какими весами, а профиль задаёт, \emph{сколько} запросов и с какой динамикой нужно выполнить.
+
+\subsection{Согласование нагрузки в распределённом запуске}
+Если нагрузка распределяется по $N$ агентам, то контроллер должен сформировать план так, чтобы суммарный профиль соответствовал конфигурации.
+В MVP используем простой подход:
+\begin{itemize}
+  \item контроллер вычисляет требуемый суммарный RPS для текущей стадии;
+  \item делит его на $N$ агентов (равномерно, с остатком);
+  \item отправляет каждому агенту целевой RPS и длительность стадии.
+\end{itemize}
+
+В дальнейшем возможны улучшения: учёт производительности агентов (веса), динамическая балансировка при деградации одного из агентов и др.
+
+\subsection{Метрики и наблюдаемость}
+Практика SRE рекомендует собирать широкий набор метрик и искать корреляции между деградацией и состоянием системы \cite{sre_book}.
+В нашем проекте метрики делятся на два слоя:
+\begin{enumerate}
+  \item \textbf{Метрики нагрузки}: latency распределения (p50/p95/p99), число запросов, ошибки по типам, таймауты, размер ответа.
+  \item \textbf{Инфраструктурные метрики}: CPU, память, сеть, файловая система (на агентских узлах и на SUT).
+\end{enumerate}
+
+Для унификации используем Prometheus как хранилище временных рядов и формат экспорта \cite{prometheus_overview,prometheus_metric_types}.
+Агенты поднимают endpoint \texttt{/metrics}, который опрашивается Prometheus.
+Графики строятся в Grafana, что позволяет быстро анализировать поведение и выявлять закономерности \cite{grafana_docs}.
+
+\subsection{Хранение результатов}
+Prometheus предназначен для временных рядов и мониторинга, но для истории прогонов и метаданных удобнее реляционное хранилище.
+Поэтому в PostgreSQL сохраняются:
+\begin{itemize}
+  \item метаданные прогона (время старта/окончания, конфигурация, версии компонентов);
+  \item список агентов и их статус;
+  \item агрегированные показатели по каждой стадии и итоговые агрегаты.
+\end{itemize}
+
+Упрощённая схема (логически):
+\begin{itemize}
+  \item \texttt{runs(id, name, started\_at, finished\_at, status, config\_yaml, controller\_version)}
+  \item \texttt{agents(id, run\_id, name, status, last\_heartbeat\_at)}
+  \item \texttt{run\_stats(id, run\_id, stage\_index, rps\_target, rps\_actual, p95\_ms, error\_rate, ...)}
+\end{itemize}
+
+\subsection{Отчётность и сравнение прогонов}
+Итоговый отчёт должен отвечать на вопрос: ``стало лучше или хуже и почему?''.
+Минимально отчёт включает:
+\begin{itemize}
+  \item резюме: цель теста, параметры, статус;
+  \item таблицу агрегатов по стадиям (RPS, p95/p99, error\_rate);
+  \item ссылки на дашборды Grafana (или набор PromQL-запросов) для воспроизведения графиков;
+  \item список подозрительных аномалий (например, рост p99 при стабильном p50).
+\end{itemize}
+
+Для сравнения двух прогонов добавляется режим ``diff'', который сопоставляет агрегаты и выделяет статистически значимые изменения.
+В рамках MVP достаточно сравнения по порогам и относительным изменениям (например, p95 ухудшился на 20\%).
