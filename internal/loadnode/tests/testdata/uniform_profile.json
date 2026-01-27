@@ -1,0 +1,33 @@
+{
+  "runId": "uniform-run",
+  "version": "v1",
+  "attempt": 1,
+  "targetNodeIds": ["node-test"],
+  "configuration": {
+    "tasks": [
+      {
+        "name": "uniform-load",
+        "description": "Constant 20 RPS for 2 seconds",
+        "url": "http://target.local/api/v1/resource",
+        "methods": [
+          {
+            "method": "POST",
+            "body": {
+              "username": "testuser",
+              "action": "login"
+            },
+            "headers": [
+              { "name": "Content-Type", "value": "application/json" },
+              { "name": "X-Request-Source", "value": "load-test" }
+            ],
+            "loadProfile": {
+              "profileType": "uniform",
+              "targetRps": 20,
+              "durationSeconds": 2
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

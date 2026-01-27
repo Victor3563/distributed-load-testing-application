@@ -1,0 +1,36 @@
+{
+  "runId": "stepped-run",
+  "version": "v1",
+  "attempt": 1,
+  "targetNodeIds": ["node-test"],
+  "configuration": {
+    "tasks": [
+      {
+        "name": "stepped-load",
+        "description": "Stepped load from 10 to 30 RPS in 3 steps of 1 second each",
+        "url": "http://target.local/api/v1/health",
+        "methods": [
+          {
+            "method": "GET",
+            "queryParameters": [
+              { "name": "page", "value": "1" },
+              { "name": "limit", "value": "50" }
+            ],
+            "body": null,
+            "headers": [
+              { "name": "Accept", "value": "application/json" },
+              { "name": "X-Trace-ID", "value": "stepped-test" }
+            ],
+            "loadProfile": {
+              "profileType": "stepped",
+              "stepWidthSeconds": 1,
+              "stepCount": 3,
+              "startRps": 10,
+              "endRps": 30
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
