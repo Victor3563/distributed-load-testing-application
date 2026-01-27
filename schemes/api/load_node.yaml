@@ -1,0 +1,138 @@
+openapi: 3.0.3
+info:
+  title: Load Node API
+  version: 1.0.0
+  description: >
+    REST API exposed by each load-testing node.
+    The controller uses these endpoints to start a test run and query node state.
+servers:
+  - url: http://localhost:8081
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /api/v1/node/start:
+    post:
+      tags:
+        - Node control
+      operationId: startTest
+      summary: Start load generation for the prepared run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartRequest'
+      responses:
+        '200':
+          description: Test started successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartResponse'
+        '409':
+          description: Node is not in the ready state or run ID mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/node/status:
+    get:
+      tags:
+        - Node control
+      operationId: getStatus
+      summary: Get current node status
+      responses:
+        '200':
+          description: Current status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+
+  /api/v1/node/metrics:
+    get:
+      tags:
+        - Observability
+      operationId: getMetrics
+      summary: Get load-generation metrics (counters, status codes)
+      responses:
+        '200':
+          description: Metrics snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsResponse'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  schemas:
+    StartRequest:
+      type: object
+      required:
+        - runId
+      properties:
+        runId:
+          type: string
+          description: ID of the run to start. Must match the currently prepared run.
+      additionalProperties: false
+
+    StartResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - running
+      additionalProperties: false
+
+    StatusResponse:
+      type: object
+      required:
+        - state
+      properties:
+        state:
+          type: string
+          enum:
+            - created
+            - preparing
+            - ready
+            - running
+            - finished
+            - failed
+        runId:
+          type: string
+        lastError:
+          type: string
+      additionalProperties: false
+
+    MetricsResponse:
+      type: object
+      properties:
+        totalRequests:
+          type: integer
+          format: int64
+        totalErrors:
+          type: integer
+          format: int64
+        statusCodes:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+      additionalProperties: false

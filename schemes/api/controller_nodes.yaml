@@ -1,0 +1,95 @@
+openapi: 3.0.3
+info:
+  title: Controller — Node Status Callback API
+  version: 1.0.0
+  description: >
+    Endpoint on the controller that load nodes call to report
+    state transitions (preparing → ready → finished / failed).
+servers:
+  - url: http://localhost:8080
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /api/v1/controller/nodes/{nodeId}/status:
+    post:
+      tags:
+        - Node status
+      operationId: updateNodeStatus
+      summary: Report a state transition from a load node
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Unique identifier of the reporting node
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusUpdate'
+      responses:
+        '200':
+          description: Status acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResponse'
+        '400':
+          description: Invalid payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  schemas:
+    StatusUpdate:
+      type: object
+      required:
+        - runId
+        - status
+        - timestamp
+      properties:
+        runId:
+          type: string
+        status:
+          type: string
+          enum:
+            - preparing
+            - ready
+            - running
+            - finished
+            - failed
+        error:
+          type: string
+          description: Human-readable error message (populated only when status is "failed")
+        timestamp:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    AckResponse:
+      type: object
+      required:
+        - acknowledged
+      properties:
+        acknowledged:
+          type: boolean
+      additionalProperties: false
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+      additionalProperties: false
