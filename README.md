@@ -9,12 +9,18 @@
 ## Структура
 
 - `deploy/compose/docker-compose.yml` - основной compose для локального запуска мониторинга
+- `deploy/compose/docker-compose.controller-db.yml` - compose для PostgreSQL контроллера и миграций
 - `deploy/prometheus/prometheus.yml` - scrape-конфиг Prometheus
 - `deploy/grafana/provisioning/` - provisioning datasource и dashboards
+- `cmd/controller` - точка входа HTTP-контроллера
+- `internal/controller` - слой хранения, бизнес-логика и HTTP API контроллера
+- `schemes/api/load_configuration.yaml` - OpenAPI-спецификация загрузки конфигурации
+- `gen/openapi/controller` - сгенерированные Go-типы и `net/http`-серверный контракт
+- `db/migrations/controller` - SQL-миграции схемы контроллера
 - `internal/grafana_mocks_service/Dockerfile` - multi-stage сборка `collector` и `smoke-generator`
 - `internal/grafana_mocks_service/cmd/collector` - gRPC collector + `/metrics`
 - `internal/grafana_mocks_service/cmd/smoke-generator` - встроенный генератор smoke-метрик
-- `internal/grafana_mocks_service/internal/` - metrics, reporting и collector logic
+- `internal/grafana_mocks_service/internal/` - метрики, отчётность и логика collector
 
 ## Быстрый старт
 
@@ -28,6 +34,50 @@ HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose -f deploy/compose/docker-comp
 - Collector metrics: [http://localhost:9090/metrics](http://localhost:9090/metrics)
 - Collector gRPC (host): `localhost:50052`
 - Если не передать `HOST_UID` / `HOST_GID`, compose использует `1000:1000` по умолчанию для записи в `data/reports`
+
+## PostgreSQL контроллера
+
+Схема контроллера вынесена в SQL-миграции:
+- `db/migrations/controller/000001_controller_schema.up.sql`
+- `db/migrations/controller/000001_controller_schema.down.sql`
+
+Для локального подъема PostgreSQL и автоматического применения миграций:
+
+```bash
+docker compose -f deploy/compose/docker-compose.controller-db.yml up --build
+```
+
+По умолчанию будут подняты:
+- PostgreSQL на `localhost:5432`
+- контейнер `controller-db-migrations`, который дождется готовности БД и применит все миграции
+- для постоянного хранения данных БД используется именованный том `controller-postgres-data`
+
+Параметры можно переопределить через переменные окружения:
+- `CONTROLLER_DB_NAME`
+- `CONTROLLER_DB_USER`
+- `CONTROLLER_DB_PASSWORD`
+- `CONTROLLER_DB_HOST_PORT`
+
+## HTTP API контроллера
+
+Сгенерированный контракт API лежит в `gen/openapi/controller/load_configuration.gen.go`.
+
+Локальный запуск контроллера:
+
+```bash
+DATABASE_URL=postgres://controller:controller@localhost:5432/controller?sslmode=disable \
+go run ./cmd/controller
+```
+
+По умолчанию:
+- HTTP API: `http://localhost:8080`
+- проверка работоспособности: `GET /healthz`
+- спецификация OpenAPI в JSON: `GET /openapi.json`
+- загрузка конфигурации нагрузки: `POST /api/v1/controller/load-configuration`
+
+Документация по схеме БД и ER-диаграмма:
+- `documentation/controller_database.md`
+- `documentation/integration_tests.md` - как запускать обычные и интеграционные тесты
 
 ## Что проверить
 
@@ -67,5 +117,5 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 ## Примечания
 
-- Для локальной разработки Grafana и Prometheus используют named volumes (`grafana-data`, `prometheus-data`) для persistence.
+- Для локальной разработки Grafana и Prometheus используют именованные тома (`grafana-data`, `prometheus-data`) для постоянного хранения данных.
 - Каталог `data/reports` содержит runtime-артефакты и исключен из git.

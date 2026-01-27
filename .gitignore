@@ -6,6 +6,7 @@
 *.dylib
 *.bin
 
+# Code coverage profiles and other test artifacts
 # Test binaries
 *.test
 
@@ -21,6 +22,9 @@ coverage/
 go.work
 go.work.sum
 
+# env file
+.env
+.env.*
 # Build outputs
 bin/
 dist/
@@ -76,8 +80,22 @@ build/
 *.snm
 *.vrb
 *.xdv
-*.DS_Store
 
 # Temporary files
 tmp/
 temp/
+
+# Runtime data (reports, local dumps)
+data/reports/
+*.jsonl
+
+# Docker/runtime leftovers
+*.pid
+*.seed
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local LaTeX / docs output at repo root (canonical sources live under documentation/)
+system_architecture.pdf
