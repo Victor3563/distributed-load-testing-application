@@ -1,0 +1,36 @@
+{
+  "runId": "linear-ramp-run",
+  "version": "v1",
+  "attempt": 1,
+  "targetNodeIds": ["node-test"],
+  "configuration": {
+    "tasks": [
+      {
+        "name": "linear-ramp-load",
+        "description": "Linear ramp from 10 to 30 RPS over 2 seconds then hold at 30 RPS for 1 second",
+        "url": "http://target.local/api/v1/data",
+        "methods": [
+          {
+            "method": "PUT",
+            "body": {
+              "id": 42,
+              "value": "updated-payload",
+              "tags": ["perf", "integration"]
+            },
+            "headers": [
+              { "name": "Content-Type", "value": "application/json" },
+              { "name": "Authorization", "value": "Bearer test-token-xyz" }
+            ],
+            "loadProfile": {
+              "profileType": "linear_ramp",
+              "rampDurationSeconds": 2,
+              "startRps": 10,
+              "endRps": 30,
+              "holdDurationSeconds": 1
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
