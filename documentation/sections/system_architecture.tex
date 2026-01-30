@@ -7,6 +7,15 @@
 
 После того как все узлы достигают состояния готовности, контроллер автоматически отправляет команду на старт тестирования через HTTP-запрос \texttt{POST /api/v1/node/start} к каждому участнику. Во время выполнения прогона узлы создают нагрузку на тестируемый сервис и параллельно экспортируют детальные метрики через endpoint \texttt{/metrics} в формате Prometheus. Prometheus периодически опрашивает эти endpoints и сохраняет временные ряды, которые Grafana использует для визуализации поведения тестируемой системы в реальном времени.
 
+На рис.~\ref{fig:arch-scheme} представлена логическая схема взаимодействия компонентов системы с указанием ключевых API-маршрутов.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{scheme.png}
+\caption{Логическая схема взаимодействия компонентов системы}
+\label{fig:arch-scheme}
+\end{figure}
+
 \subsection{Назначение основных компонентов}
 \begin{itemize}
   \item \textbf{CLI} предоставляет пользователю интерфейс запуска теста, передачи конфигурации и получения информации о состоянии прогона.
@@ -134,6 +143,73 @@ Heartbeat используется контроллером как критер�
   \item \texttt{POST /api/v1/controller/nodes/\{nodeId\}/status} --- обновление состояния узла в контексте прогона.
   \item \texttt{GET /healthz} --- проверка доступности контроллера и подключения к базе данных.
 \end{itemize}
+
+\subsection{Консольный клиент (CLI)}
+Для взаимодействия пользователя с контроллером реализован консольный клиент. CLI принимает конфигурацию прогона в формате YAML, локально валидирует её и отправляет в контроллер в JSON-формате, соответствующем OpenAPI-спецификации. Команды чтения работают через REST API контроллера и не зависят от Kafka или прямого взаимодействия с нагрузочными узлами.
+
+\subsubsection*{Команды}
+\begin{itemize}
+  \item \texttt{validate ––file <path>} --- локальная валидация YAML-конфигурации без отправки в контроллер. Проверяет корректность структуры, обязательные поля задач и методов, параметры профилей нагрузки.
+  \item \texttt{run ––file <path>} --- отправка конфигурации в контроллер: YAML парсится, валидируется, конвертируется в JSON и передаётся на \texttt{\small POST /api/v1/controller/load-configuration}. В ответе возвращаются идентификатор прогона и список идентификаторов задач.
+  \item \texttt{runs list} --- список последних прогонов с их статусами, числом задач и датой создания.
+  \item \texttt{runs get ––run-id <id>} --- детальная информация о прогоне: статус, версия конфигурации, число ожидаемых и выбранных узлов, хэш конфигурации, список задач.
+  \item \texttt{runs results ––run-id <id>} --- результаты прогона: итоговый статус, общее число запросов, успешные и неуспешные, время завершения, результаты по каждому узлу.
+\end{itemize}
+
+\subsubsection*{Общие флаги}
+\begin{itemize}
+  \item \texttt{––controller-url} --- адрес контроллера (по умолчанию \texttt{http://localhost:8080});
+  \item \texttt{––api-key} --- ключ аутентификации, передаётся в заголовке \texttt{X-API-Key};
+  \item \texttt{––actor} --- имя актора, передаётся в заголовке \texttt{X-Actor} (по умолчанию \texttt{cli});
+  \item \texttt{––timeout} --- таймаут HTTP-запроса (по умолчанию \texttt{30s});
+  \item \texttt{––output} --- формат вывода: \texttt{text} (по умолчанию) или \texttt{json}.
+\end{itemize}
+
+CLI поддерживает конфигурацию через переменные окружения: \newline \texttt{CONTROLLER\_URL}, \texttt{CONTROLLER\_API\_KEY}, \texttt{CONTROLLER\_ACTOR}. Значения из переменных окружения используются как значения по умолчанию и могут быть переопределены флагами командной строки.
+
+\subsubsection*{Формат конфигурации нагрузки}
+Конфигурация прогона описывается в YAML-файле. Пример конфигурации с двумя задачами --- GET-запрос с равномерным профилем и POST-запрос со spike-профилем:
+
+\begin{lstlisting}[language=yaml,caption={Пример конфигурации прогона (controller\_load\_configuration.example.yaml)}]
+tasks:
+  - name: get-users
+    description: Check the users endpoint under uniform load
+    url: https://example.com/api/users
+    methods:
+      - method: GET
+        queryParameters:
+          - name: limit
+            value: "50"
+        body: {}
+        headers:
+          - name: Accept
+            value: application/json
+        loadProfile:
+          profileType: uniform
+          targetRps: 25
+          durationSeconds: 30
+  - name: create-order
+    description: Create an order with a short spike profile
+    url: https://example.com/api/orders
+    methods:
+      - method: POST
+        body:
+          userId: 42
+          items:
+            - sku: BOOK-1
+              quantity: 1
+        headers:
+          - name: Content-Type
+            value: application/json
+        loadProfile:
+          profileType: spike
+          baseRps: 5
+          spikeRps: 30
+          spikeDurationSeconds: 10
+          cooldownDurationSeconds: 20
+\end{lstlisting}
+
+YAML-декодер настроен в строгом режиме: неизвестные поля вызывают ошибку валидации. Файл должен содержать ровно один YAML-документ.
 
 \subsection{HTTP API нагрузочного узла}
 Каждый нагрузочный узел предоставляет HTTP API для взаимодействия с контроллером:
