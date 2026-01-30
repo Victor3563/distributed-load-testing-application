@@ -12,8 +12,10 @@
 - `deploy/compose/docker-compose.controller-db.yml` - compose для PostgreSQL контроллера и миграций
 - `deploy/prometheus/prometheus.yml` - scrape-конфиг Prometheus
 - `deploy/grafana/provisioning/` - provisioning datasource и dashboards
+- `cmd/cli` - CLI для валидации YAML-конфигурации и отправки её в контроллер
 - `cmd/controller` - точка входа HTTP-контроллера
 - `internal/controller` - слой хранения, бизнес-логика и HTTP API контроллера
+- `internal/cli` - парсинг YAML-конфигурации и HTTP-клиент для контроллера
 - `schemes/api/load_configuration.yaml` - OpenAPI-спецификация загрузки конфигурации
 - `gen/openapi/controller` - сгенерированные Go-типы и `net/http`-серверный контракт
 - `db/migrations/controller` - SQL-миграции схемы контроллера
@@ -73,11 +75,64 @@ go run ./cmd/controller
 - HTTP API: `http://localhost:8080`
 - проверка работоспособности: `GET /healthz`
 - спецификация OpenAPI в JSON: `GET /openapi.json`
-- загрузка конфигурации нагрузки: `POST /api/v1/controller/load-configuration`
+- создание прогона: `POST /api/v1/controller/load-configuration`
+- список прогонов: `GET /api/v1/controller/runs`
+- детали прогона: `GET /api/v1/controller/runs/{runId}`
+- результаты прогона: `GET /api/v1/controller/runs/{runId}/results`
 
 Документация по схеме БД и ER-диаграмма:
 - `documentation/controller_database.md`
-- `documentation/integration_tests.md` - как запускать обычные и интеграционные тесты
+- `documentation/integration_tests.md` - уровни тестов (unit, router, e2e, integration) и команды запуска
+
+## CLI контроллера
+
+CLI принимает пользовательскую конфигурацию прогона в YAML, локально валидирует её и отправляет в контроллер в JSON-формате, соответствующем `schemes/api/load_configuration.yaml`.
+
+Проверить конфигурацию без отправки:
+
+```bash
+go run ./cmd/cli validate --file documentation/controller_load_configuration.example.yaml
+```
+
+Создать новый прогон через контроллер:
+
+```bash
+go run ./cmd/cli run \
+  --file documentation/controller_load_configuration.example.yaml \
+  --controller-url http://localhost:8080
+```
+
+Посмотреть последние прогоны:
+
+```bash
+go run ./cmd/cli runs list --controller-url http://localhost:8080
+```
+
+Получить детали конкретного прогона:
+
+```bash
+go run ./cmd/cli runs get \
+  --controller-url http://localhost:8080 \
+  --run-id <run-id>
+```
+
+Получить результаты прогона:
+
+```bash
+go run ./cmd/cli runs results \
+  --controller-url http://localhost:8080 \
+  --run-id <run-id>
+```
+
+CLI понимает переменные окружения:
+- `CONTROLLER_URL`
+- `CONTROLLER_API_KEY`
+- `CONTROLLER_ACTOR`
+
+Поддерживаются форматы вывода `text` и `json` через флаг `--output`.
+Команды чтения (`runs list/get/results`) работают только через controller API и не зависят от Kafka или прямого взаимодействия с load nodes.
+
+Пример YAML-конфигурации лежит в `documentation/controller_load_configuration.example.yaml`.
 
 ## Что проверить
 

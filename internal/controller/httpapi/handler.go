@@ -18,6 +18,9 @@ type LoadConfigurationService interface {
 		req controllerapi.LoadConfigurationRequest,
 		requestedBy string,
 	) (controllerapi.LoadConfigurationResponse, string, error)
+	ListRuns(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error)
+	GetRun(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error)
+	GetRunResults(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error)
 }
 
 type Handler struct {
@@ -28,7 +31,7 @@ func NewHandler(loadConfigurationService LoadConfigurationService) *Handler {
 	return &Handler{loadConfigurationService: loadConfigurationService}
 }
 
-func (h *Handler) LoadConfiguration(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) LoadConfiguration(w http.ResponseWriter, r *http.Request, params controllerapi.LoadConfigurationParams) {
 	defer r.Body.Close()
 
 	var req controllerapi.LoadConfigurationRequest
@@ -49,26 +52,50 @@ func (h *Handler) LoadConfiguration(w http.ResponseWriter, r *http.Request) {
 	response, runID, err := h.loadConfigurationService.LoadConfiguration(
 		r.Context(),
 		req,
-		r.Header.Get("X-Actor"),
+		headerValue(params.XActor),
 	)
 	if err != nil {
-		var validationErr service.ValidationError
-		if errors.As(err, &validationErr) {
-			writeError(w, http.StatusBadRequest, "validation_error", validationErr.Error())
-			return
-		}
-
-		log.Printf("load configuration failed: %v", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to persist load configuration")
+		handleServiceError(w, err, "failed to persist load configuration")
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Run-Id", runID)
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(response); err != nil {
-		log.Printf("encode load configuration response: %v", err)
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (h *Handler) ListRuns(w http.ResponseWriter, r *http.Request, params controllerapi.ListRunsParams) {
+	limit := 0
+	if params.Limit != nil {
+		limit = int(*params.Limit)
 	}
+
+	response, err := h.loadConfigurationService.ListRuns(r.Context(), limit)
+	if err != nil {
+		handleServiceError(w, err, "failed to list runs")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (h *Handler) GetRun(w http.ResponseWriter, r *http.Request, runID controllerapi.RunIdPath) {
+	response, err := h.loadConfigurationService.GetRun(r.Context(), string(runID))
+	if err != nil {
+		handleServiceError(w, err, "failed to get run")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (h *Handler) GetRunResults(w http.ResponseWriter, r *http.Request, runID controllerapi.RunIdPath) {
+	response, err := h.loadConfigurationService.GetRunResults(r.Context(), string(runID))
+	if err != nil {
+		handleServiceError(w, err, "failed to get run results")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, response)
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
@@ -79,4 +106,36 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 		Code:    code,
 		Message: message,
 	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		log.Printf("encode json response: %v", err)
+	}
+}
+
+func handleServiceError(w http.ResponseWriter, err error, internalMessage string) {
+	var validationErr service.ValidationError
+	if errors.As(err, &validationErr) {
+		writeError(w, http.StatusBadRequest, "validation_error", validationErr.Error())
+		return
+	}
+
+	var notFoundErr service.NotFoundError
+	if errors.As(err, &notFoundErr) {
+		writeError(w, http.StatusNotFound, "not_found", notFoundErr.Error())
+		return
+	}
+
+	log.Printf("%s: %v", internalMessage, err)
+	writeError(w, http.StatusInternalServerError, "internal_error", internalMessage)
+}
+
+func headerValue(value *controllerapi.ActorHeader) string {
+	if value == nil {
+		return ""
+	}
+	return string(*value)
 }

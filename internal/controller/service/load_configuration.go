@@ -12,6 +12,9 @@ import (
 
 type LoadConfigurationStore interface {
 	CreateRun(ctx context.Context, input postgres.CreateRunInput) (postgres.CreateRunResult, error)
+	ListRuns(ctx context.Context, options postgres.ListRunsOptions) ([]postgres.RunSummary, error)
+	GetRunDetails(ctx context.Context, runID string) (postgres.RunDetails, error)
+	GetRunResults(ctx context.Context, runID string) (postgres.RunResults, error)
 }
 
 type LoadConfigurationService struct {
@@ -50,7 +53,10 @@ func (s *LoadConfigurationService) LoadConfiguration(
 		return controllerapi.LoadConfigurationResponse{}, "", fmt.Errorf("persist load configuration: %w", err)
 	}
 
-	return controllerapi.LoadConfigurationResponse{Tasks: result.TaskIDs}, result.RunID, nil
+	return controllerapi.LoadConfigurationResponse{
+		RunId: result.RunID,
+		Tasks: result.TaskIDs,
+	}, result.RunID, nil
 }
 
 func validateLoadConfiguration(req controllerapi.LoadConfigurationRequest) error {
