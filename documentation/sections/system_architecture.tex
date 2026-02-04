@@ -27,6 +27,110 @@
   \item \textbf{Grafana} используется для визуализации метрик в реальном времени: графики latency p50/p95/p99 по эндпоинтам, RPS по узлам, распределение кодов ответов и динамика ошибок.
 \end{itemize}
 
+\subsection{Файловая структура проекта}
+Проект организован в соответствии со стандартной компоновкой Go-проектов. Корневая директория содержит \texttt{go.mod}, \texttt{go.sum} и \texttt{README.md}; остальной код распределён по каталогам с чётким разделением ответственности.
+
+\begin{lstlisting}[caption={Файловая структура проекта}]
+distributed-load-testing-application/
+|-- cmd/
+|   |-- cli/                  # точка входа CLI
+|   |   |-- main.go
+|   |   |-- main_test.go
+|   |   |-- main_e2e_test.go
+|   |   \-- full_flow_integration_test.go
+|   |-- controller/           # точка входа контроллера
+|   |   \-- main.go
+|   \-- loadnode/             # точка входа нагрузочного узла
+|       \-- main.go
+|-- internal/
+|   |-- cli/                  # логика CLI: парсинг YAML,
+|   |   |-- config.go         #   валидация, HTTP-клиент
+|   |   |-- client.go
+|   |   |-- config_test.go
+|   |   \-- client_test.go
+|   |-- controller/
+|   |   |-- httpapi/          # HTTP-обработчики, middleware,
+|   |   |   |-- handler.go    #   тесты маршрутизации
+|   |   |   |-- middleware.go
+|   |   |   |-- handler_test.go
+|   |   |   |-- middleware_test.go
+|   |   |   \-- router_test.go
+|   |   |-- service/          # бизнес-логика контроллера
+|   |   |   |-- load_configuration.go
+|   |   |   |-- runs.go
+|   |   |   |-- load_configuration_test.go
+|   |   |   \-- runs_test.go
+|   |   \-- storage/postgres/ # SQL-репозиторий, типы,
+|   |       |-- repository.go #   интеграционные тесты
+|   |       |-- types.go
+|   |       \-- repository_integration_test.go
+|   |-- loadnode/             # ядро нагрузочного узла
+|   |   |-- node.go           #   жизненный цикл узла
+|   |   |-- state_machine.go  #   конечный автомат
+|   |   |-- kafka.go          #   Kafka-потребитель
+|   |   |-- message.go        #   формат Assignment
+|   |   |-- server.go         #   HTTP API узла
+|   |   |-- notifier.go       #   callback контроллеру
+|   |   |-- generator.go      #   генератор нагрузки
+|   |   |-- ratecontrol.go    #   профили нагрузки
+|   |   |-- preparer.go       #   подготовка сценария
+|   |   |-- prepared.go       #   подготовленные запросы
+|   |   |-- body_builder.go   #   сборка тела запроса
+|   |   |-- worker.go         #   воркер-обёртка
+|   |   |-- types.go          #   общие типы
+|   |   |-- fixture/          #   fixture-выражения
+|   |   |   |-- fixture.go
+|   |   |   \-- fixture_test.go
+|   |   \-- tests/            #   тестовые данные профилей
+|   |       \-- testdata/
+|   \-- grafana_mocks_service/  # вспомогательный сервис
+|       |-- cmd/                #   мониторинга
+|       |   |-- collector/
+|       |   \-- smoke-generator/
+|       |-- internal/
+|       |   |-- collector/
+|       |   |-- metrics/
+|       |   \-- reporting/
+|       |-- gen/shooting/v1/
+|       |-- api/proto/
+|       \-- Dockerfile
+|-- schemes/api/              # OpenAPI-спецификации
+|   |-- load_configuration.yaml
+|   |-- controller_nodes.yaml
+|   \-- load_node.yaml
+|-- gen/openapi/controller/   # сгенерированный Go-код
+|   \-- load_configuration.gen.go
+|-- db/migrations/controller/ # SQL-миграции
+|   |-- 000001_controller_schema.up.sql
+|   \-- 000001_controller_schema.down.sql
+|-- deploy/
+|   |-- compose/              # Docker Compose файлы
+|   |   |-- docker-compose.controller-db.yml
+|   |   |-- docker-compose.kafka.yml
+|   |   \-- docker-compose.yml
+|   |-- controller-postgres/  # контейнер миграций
+|   |   |-- Dockerfile
+|   |   \-- run-migrations.sh
+|   |-- prometheus/
+|   |   \-- prometheus.yml
+|   \-- grafana/provisioning/ # дашборды и datasource
+|       |-- dashboards/
+|       \-- datasources/
+|-- documentation/            # LaTeX-документация
+|-- go.mod
+|-- go.sum
+\-- README.md
+\end{lstlisting}
+
+\noindent Ключевые принципы организации:
+\begin{itemize}
+  \item \texttt{cmd/} содержит минимальные точки входа (\texttt{main.go}), вся логика вынесена в \texttt{internal/}.
+  \item \texttt{internal/} закрыт для импорта из внешних модулей --- это стандартное соглашение Go, гарантирующее инкапсуляцию.
+  \item Тесты располагаются рядом с тестируемым кодом (суффикс \texttt{\_test.go}); интеграционные тесты защищены build-тегом \texttt{integration}.
+  \item \texttt{schemes/api/} содержит OpenAPI-спецификации, из которых утилитой \texttt{oapi-codegen} генерируется код в \texttt{gen/openapi/}.
+  \item \texttt{deploy/} полностью отделён от исходного кода и содержит всё необходимое для запуска инфраструктуры: Docker Compose, конфигурации Prometheus и Grafana, контейнер миграций.
+\end{itemize}
+
 \subsection{Конфигурация нагрузочного теста}
 Конфигурация прогона передаётся контроллеру в формате JSON через REST API. Структура конфигурации описана в OpenAPI-спецификации и включает:
 \begin{itemize}
@@ -222,42 +326,95 @@ YAML-декодер настроен в строгом режиме: неизв�
 API защищён аутентификацией по заголовку \texttt{X-API-Key}.
 
 \subsection{Генерация нагрузки}
-Генератор нагрузки (\texttt{Generator}) выполняет все методы из подготовленного плана параллельно. Для каждого метода создаётся независимый \texttt{RateController}, вычисляющий целевой RPS в каждый момент времени. Запросы распределяются по пулу горутин-воркеров (по умолчанию 64, настраивается через \texttt{LOADNODE\_CONCURRENCY}). Планировщик использует тикер с минимальным интервалом 1~мс и дробный аккумулятор для точного поддержания заданной интенсивности.
+
+\subsubsection*{Подготовка плана}
+Перед началом генерации модуль \texttt{DefaultPreparer} превращает полученное из Kafka назначение (\texttt{Assignment}) в исполняемый план \texttt{PreparedPlan}. Для каждой пары задача\,+\,метод создаётся структура \texttt{PreparedMethod}, в которой заранее выполнены все операции, не зависящие от конкретного запроса:
+
+\begin{itemize}
+  \item статические query-параметры подставляются в URL на этапе подготовки; параметры, содержащие fixture-выражения, сохраняются как \texttt{DynamicField} и разрешаются при каждом запросе;
+  \item заголовки аналогично разделяются на статические (\texttt{http.Header}) и динамические;
+  \item тело запроса: если JSON не содержит fixture-выражений, оно сериализуется однократно в \texttt{StaticBody}; в противном случае создаётся \texttt{BodyBuilder}, пересобирающий JSON при каждом вызове;
+  \item для каждого метода создаётся независимый \texttt{http.Transport} с пулом до 512~idle-соединений и до 512~параллельных соединений на хост (\texttt{MaxIdleConnsPerHost}, \texttt{MaxConnsPerHost}).
+\end{itemize}
+
+Если у метода нет ни динамических заголовков, ни динамических query-параметров, ни fixture-выражений в теле, он помечается флагом \texttt{IsFullyStatic}, что позволяет пропустить лишние аллокации при построении запроса.
+
+\subsubsection*{Планировщик и пул воркеров}
+Генератор (\texttt{Generator}) запускает все методы плана параллельно --- по одной горутине на метод. Внутри каждого метода работает цикл-планировщик и пул горутин-воркеров.
+
+\begin{enumerate}
+  \item Создаётся буферизованный канал \texttt{tickets} ёмкостью $2 \times \texttt{concurrency}$, играющий роль очереди заданий.
+  \item Запускается пул из \texttt{concurrency} воркеров (по умолчанию 64, настраивается через переменную окружения \texttt{LOADNODE\_CONCURRENCY}). Каждый воркер в цикле читает из канала \texttt{tickets} и вызывает \texttt{sendRequest}.
+  \item Планировщик в основной горутине работает в цикле с минимальным интервалом пробуждения \texttt{minPacingTick\,=\,1\,мс}. На каждом шаге он:
+    \begin{itemize}
+      \item вычисляет прошедшее время $\Delta t$ с предыдущего тика (ограничено сверху 1~с для защиты от всплесков после GC-пауз);
+      \item запрашивает у \texttt{RateController} текущий целевой RPS;
+      \item прибавляет к дробному аккумулятору $\texttt{ticketsAcc} \mathrel{+}= \texttt{RPS} \times \Delta t$;
+      \item целая часть аккумулятора определяет число тикетов $n$, которые отправляются в канал; дробный остаток переносится на следующий шаг.
+    \end{itemize}
+  \item Цикл завершается, когда суммарное прошедшее время превышает \texttt{TotalDuration()} профиля. После этого канал закрывается, воркеры дочитывают оставшиеся тикеты и завершаются.
+\end{enumerate}
+
+Такой подход с дробным аккумулятором позволяет точно поддерживать дробные значения RPS (например, 0.5~RPS --- один запрос каждые 2~секунды) и корректно работать при высоких значениях, когда за один тик нужно отправить несколько запросов.
+
+\subsubsection*{Управление интенсивностью (RateController)}
+Чтобы генератор мог воспроизводить разнообразные паттерны трафика, была введена абстракция \texttt{RateController}. У этого интерфейса всего два метода~--- \texttt{TargetRPS(elapsed)}, который по прошедшему с начала генерации времени возвращает нужное значение RPS, и \texttt{TotalDuration()}, сообщающий планировщику, когда фазу пора завершать.
+
+На данный момент написаны четыре реализации:
+
+\begin{itemize}
+  \item \textbf{uniform}~--- самый простой вариант: фиксированное значение RPS удерживается ровно \texttt{durationSeconds} секунд, после чего генерация останавливается;
+  \item \textbf{stepped}~--- ступенчатый профиль. RPS дискретно меняется от \texttt{startRps} до \texttt{endRps}; всего \texttt{stepCount} ступеней, каждая длится \texttt{stepWidthSeconds}. Нужное значение на конкретной ступени определяется линейной интерполяцией относительно её номера;
+  \item \textbf{linear\_ramp}~--- RPS непрерывно растёт (или падает) от \texttt{startRps} до \texttt{endRps} за \newline \texttt{rampDurationSeconds}. Дополнительно можно задать \texttt{holdDurationSeconds}~--- время, в течение которого конечный RPS удерживается после завершения рампы;
+  \item \textbf{spike}~--- моделирует всплеск нагрузки. Сначала подаётся пиковый \texttt{spikeRps} в течение \texttt{spikeDurationSeconds}, затем значение линейно снижается обратно к \texttt{baseRps} за \texttt{cooldownDurationSeconds}. Оставшееся время фазы RPS остаётся на базовом уровне.
+\end{itemize}
+
+\subsubsection*{Отправка запросов и сбор счётчиков}
+Когда воркер получает тикет из канала, он вызывает \texttt{sendRequest}. Внутри этой функции сначала через \texttt{PreparedMethod.BuildRequest} собирается готовый \texttt{*http.Request}~--- при необходимости подставляются динамические заголовки и query-параметры. Далее запрос уходит через \texttt{http.Client} (таймаут~--- 30 секунд). Тело ответа целиком вычитывается в \texttt{io.Discard}: это нужно для того, чтобы стандартная библиотека Go могла повторно использовать TCP-соединение в пуле, иначе соединение будет закрыто.
+
+После каждого запроса обновляются три счётчика. Важно, что ни один из них не защищён мьютексом~--- при десятках тысяч запросов в секунду это создавало бы заметные задержки:
+\begin{itemize}
+  \item \texttt{totalRequests} (тип \texttt{atomic.Int64})~--- увеличивается на единицу при каждом полученном ответе от сервера, вне зависимости от кода;
+  \item \texttt{totalErrors} (тип \texttt{atomic.Int64})~--- растёт, когда запрос вообще не удалось отправить: ошибка сборки или сетевой сбой;
+  \item \texttt{statusCodes} (\texttt{sync.Map}, где ключ~--- целочисленный код, а значение~--- \texttt{*atomic.Int64})~--- подсчитывает, сколько раз встретился каждый HTTP-код. Для инициализации нового ключа применяется \texttt{LoadOrStore}, что позволяет обойтись без явной блокировки.
+\end{itemize}
+
+Благодаря атомарным операциям воркеры пишут в счётчики полностью параллельно, не конкурируя за общий замок.
 
 \subsection{Сбор метрик и наблюдаемость}
-Каждый нагрузочный узел экспортирует детальные метрики генерации нагрузки через стандартный Prometheus endpoint \texttt{/metrics} в текстовом формате. Prometheus периодически опрашивает все узлы и сохраняет временные ряды, а Grafana используется для визуализации и анализа поведения тестируемой системы в реальном времени.
+Помимо внутренних счётчиков, каждый нагрузочный узел отдаёт данные наружу через Prometheus-совместимый endpoint \texttt{/metrics}. Prometheus с заданным интервалом опрашивает все узлы и складывает результаты во внутреннее хранилище временных рядов. Поверх этого разворачивается Grafana, где строятся дашборды для наблюдения за ходом теста в реальном времени.
 
-\textbf{Метрики нагрузки} экспортируются с набором меток, позволяющим строить детализированные срезы:
+Каждая метрика снабжена набором лейблов, по которым удобно фильтровать и группировать данные:
 \begin{itemize}
-  \item \texttt{run\_id} --- идентификатор прогона;
-  \item \texttt{node\_id} --- идентификатор нагрузочного узла;
-  \item \texttt{task} --- имя задачи из конфигурации;
-  \item \texttt{method} --- HTTP-метод (\texttt{GET}, \texttt{POST} и т.д.);
-  \item \texttt{status\_code} --- код ответа тестируемого сервиса.
+  \item \texttt{run\_id}~--- к какому прогону относится запись;
+  \item \texttt{node\_id}~--- с какого именно нагрузочного узла пришла метрика;
+  \item \texttt{task}~--- название задачи, заданное в YAML-конфигурации;
+  \item \texttt{method}~--- HTTP-метод, например \texttt{POST} или \texttt{GET};
+  \item \texttt{status\_code}~--- код ответа, который вернул тестируемый сервис.
 \end{itemize}
 
-Основные метрики, доступные в Prometheus:
+В Prometheus при этом регистрируются три основные метрики:
 \begin{itemize}
-  \item \texttt{loadtest\_requests\_total} (counter) --- общее число выполненных запросов с метками \texttt{run\_id}, \texttt{node\_id}, \texttt{url}, \texttt{task}, \texttt{method}, \texttt{status\_code};
-  \item \texttt{loadtest\_request\_duration\_seconds} (histogram) --- распределение времён ответов с квантилями p50/p90/p95/p99, с теми же метками;
-  \item \texttt{loadtest\_requests\_errors} --- детализация ошибок по кодам и url
+  \item \texttt{loadtest\_requests\_total}~--- счётчик (counter) выполненных запросов. Содержит все перечисленные выше лейблы, а также \texttt{url};
+  \item \texttt{loadtest\_request\_duration\_seconds}~--- гистограмма (histogram) задержек ответов. По ней Grafana рассчитывает квантили p50, p90, p95 и p99;
+  \item \texttt{loadtest\_requests\_errors}~--- счётчик ошибок с разбивкой по коду и URL.
 \end{itemize}
 
-Такой набор меток позволяет в Grafana строить графики по каждой тестируемой ручке отдельно, сравнивать поведение разных узлов, отслеживать динамику latency по квантилям и соотносить рост ошибок с конкретными эндпоинтами и кодами ответов.
+Комбинация этих лейблов даёт возможность, к примеру, вывести на один дашборд график latency p99 отдельно по каждому тестируемому эндпоинту, сравнить производительность узлов между собой или быстро обнаружить, что ошибки 502 начали расти на конкретной ручке после определённого уровня RPS.
 
 \subsection{Fixture-выражения}
-Для генерации динамических данных в заголовках, query-параметрах и теле запроса поддерживаются fixture-выражения --- строки, начинающиеся с символа \texttt{\$}. Реализованные выражения:
+Нередко требуется, чтобы каждый запрос отличался от предыдущего~--- содержал уникальный идентификатор, случайное число или актуальную метку времени. Для этого в заголовках, query-параметрах и JSON-теле запроса можно использовать так называемые fixture-выражения~--- строки, начинающиеся с символа \texttt{\$}. На сегодняшний день поддерживается следующий набор:
 \begin{itemize}
-  \item \texttt{\$rand(int, min, max)} --- случайное целое число в диапазоне $[\texttt{min}, \texttt{max}]$;
-  \item \texttt{\$rand(string, length)} --- случайная алфавитно-цифровая строка заданной длины;
-  \item \texttt{\$interval(int, min, max)} --- детерминированный round-robin по диапазону $[\texttt{min}, \texttt{max}]$, значения чередуются циклически при каждом вызове;
-  \item \texttt{\$uuid()} --- UUID версии~4;
-  \item \texttt{\$timestamp()} --- текущая метка времени (Unix-секунды);
-  \item \texttt{\$seq(int)} --- последовательный счётчик с опциональным начальным значением;
-  \item \texttt{\$choice(a, b, c, ...)} --- случайный выбор из перечисленных вариантов (не менее двух).
+  \item \texttt{\$rand(int, min, max)}~--- генерирует случайное целое число из диапазона $[\texttt{min},\;\texttt{max}]$;
+  \item \texttt{\$rand(string, length)}~--- выдаёт случайную строку из латинских букв и цифр указанной длины;
+  \item \texttt{\$interval(int, min, max)}~--- работает как round-robin: при каждом вызове возвращает следующее значение из диапазона, по достижении \texttt{max} начинает сначала;
+  \item \texttt{\$uuid()}~--- генерирует UUID~v4;
+  \item \texttt{\$timestamp()}~--- подставляет текущее время в виде Unix-секунд;
+  \item \texttt{\$seq(int)}~--- монотонно возрастающий счётчик, опционально принимает начальное значение;
+  \item \texttt{\$choice(a, b, c, ...)}~--- случайным образом выбирает один из перечисленных вариантов (минимум два).
 \end{itemize}
 
-Fixture-выражения разрешаются на этапе подготовки сценария (состояние \texttt{preparing}) и могут использоваться в шаблонах тела запроса через синтаксис \texttt{\$fixture()}.
+Разбор fixture-выражений происходит ещё на этапе подготовки сценария, когда узел находится в состоянии \texttt{preparing}. Те поля, в которых обнаружены выражения, сохраняются как динамические~--- при формировании каждого запроса они вычисляются заново, а всё остальное берётся из заранее подготовленного статического шаблона.
 
 % \subsection{Развёртывание}
 % Инфраструктура развёртывания описана в Docker Compose файлах:
@@ -267,7 +424,259 @@ Fixture-выражения разрешаются на этапе подгото
 %   \item \texttt{docker-compose.yml} --- стек мониторинга: коллектор метрик (gRPC + Prometheus), smoke-генератор, Prometheus, Grafana.
 % \end{itemize}
 
-Миграции базы данных хранятся в \texttt{db/migrations/controller/} и применяются автоматически при запуске контейнера миграций. Контроллер и нагрузочные узлы запускаются как отдельные Go-процессы и конфигурируются через переменные окружения.
+\subsection{Схема базы данных контроллера}
+PostgreSQL контроллера хранит долговечные данные оркестрации, которые должны переживать перезапуск процессов. Схема приведена примерно к третьей нормальной форме (3НФ): снимок конфигурации хранится один раз, повторяющиеся группы (заголовки, query-параметры) вынесены в отдельные отношения, идентичность узла отделена от участия в прогоне. Часть колонок намеренно остаётся в формате JSONB (\texttt{original\_payload}, \texttt{load\_profile}, \texttt{metadata}, \texttt{summary}, \texttt{artifacts}), что обеспечивает расширяемость без изменения схемы.
+
+\subsubsection*{Таблицы}
+\begin{itemize}
+  \item \texttt{controller\_runs} --- одна строка на каждый созданный прогон. Хранит исходный JSON конфигурации, SHA-256 хэш, статус жизненного цикла, временные метки этапов оркестрации и агрегированную сводку результатов.
+  \item \texttt{controller\_run\_tasks} --- задачи внутри прогона с сохранением порядка (\texttt{task\_order}).
+  \item \texttt{controller\_run\_methods} --- HTTP-методы внутри задачи. Хранит HTTP-метод, тело запроса, тип и JSON профиля нагрузки. CHECK-ограничение допускает только \texttt{GET}, \texttt{POST}, \texttt{PUT}, \texttt{PATCH}, \texttt{DELETE} и профили \texttt{uniform}, \texttt{stepped}, \texttt{linear\_ramp}, \texttt{spike}.
+  \item \texttt{controller\_run\_method\_query\_parameters} --- упорядоченные query-параметры для метода.
+  \item \texttt{controller\_run\_method\_headers} --- упорядоченные HTTP-заголовки для метода.
+  \item \texttt{controller\_nodes} --- реестр известных контроллеру нагрузочных узлов с последним состоянием heartbeat.
+  \item \texttt{controller\_node\_heartbeats} --- append-only история heartbeat для наблюдаемости и разбора инцидентов.
+  \item \texttt{controller\_run\_participants} --- назначение узла на конкретный прогон. Хранит флаг включения, текущее состояние, версию назначения, номер попытки и последнюю ошибку. Уникальность по паре \texttt{(run\_id, node\_id)}.
+  \item \texttt{controller\_run\_state\_history} --- append-only журнал переходов состояний участника: \texttt{from\_state}, \texttt{to\_state}, причина, источник и метка времени.
+  \item \texttt{controller\_run\_results} --- итоговый агрегат по всему прогону (1:1 с \texttt{controller\_runs}).
+  \item \texttt{controller\_node\_run\_results} --- результаты по каждому участвующему узлу: финальное состояние, число запросов, коды ответов.
+\end{itemize}
+
+\subsubsection*{ER-диаграмма}
+На рис.~\ref{fig:er-diagram} представлена диаграмма связей таблиц базы данных контроллера.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  entity/.style={draw, rectangle, rounded corners=2pt, minimum width=38mm, minimum height=7mm, font=\small\ttfamily, align=center},
+  rel/.style={-Latex, thick},
+  lab/.style={font=\tiny, fill=white, inner sep=1pt}
+]
+
+% --- Row 1: Nodes ---
+\node[entity] (nodes) at (0, 0) {controller\_nodes};
+\node[entity] (heartbeats) at (6, 0) {controller\_node\\\_heartbeats};
+
+% --- Row 2: Runs ---
+\node[entity] (runs) at (0, -2.5) {controller\_runs};
+\node[entity] (tasks) at (6, -2.5) {controller\_run\\\_tasks};
+\node[entity] (methods) at (12, -2.5) {controller\_run\\\_methods};
+
+% --- Row 3: Method details ---
+\node[entity] (qparams) at (10, -5) {controller\_run\_method\\\_query\_parameters};
+\node[entity] (headers) at (15.5, -5) {controller\_run\_method\\\_headers};
+
+% --- Row 4: Participants ---
+\node[entity] (participants) at (0, -5) {controller\_run\\\_participants};
+\node[entity] (statehistory) at (5.5, -5) {controller\_run\\\_state\_history};
+
+% --- Row 5: Results ---
+\node[entity] (runresults) at (0, -7.5) {controller\_run\\\_results};
+\node[entity] (noderesults) at (5.5, -7.5) {controller\_node\\\_run\_results};
+
+% --- Relationships ---
+\draw[rel] (heartbeats) -- node[lab, above] {node\_id} (nodes);
+
+\draw[rel] (tasks) -- node[lab, above] {run\_id} (runs);
+\draw[rel] (methods) -- node[lab, above] {task\_id} (tasks);
+
+\draw[rel] (qparams) -- node[lab, right, pos=0.3] {method\_id} (methods);
+\draw[rel] (headers) -- node[lab, right, pos=0.3] {method\_id} (methods);
+
+\draw[rel] (participants) -- node[lab, left] {run\_id} (runs);
+\draw[rel] (participants.north) -- ++(0,0.3) -| node[lab, above, pos=0.25] {node\_id} (nodes.south);
+
+\draw[rel] (statehistory) -- node[lab, above] {participant\_id} (participants);
+\draw[rel] (statehistory.north) -- ++(0,0.5) -| node[lab, above, pos=0.2] {run\_id} (runs.south east);
+
+\draw[rel] (runresults) -- node[lab, left] {run\_id} (runs);
+\draw[rel] (noderesults) -- node[lab, above] {participant\_id} (participants);
+\draw[rel] (noderesults.north) -- ++(0,0.3) -| node[lab, above, pos=0.35] {run\_id} (runs);
+
+\end{tikzpicture}%
+}
+\caption{ER-диаграмма базы данных контроллера}
+\label{fig:er-diagram}
+\end{figure}
+
+\subsection{OpenAPI-спецификация контроллера}
+REST API контроллера описан в формате OpenAPI~3.0 и используется как источник для кодогенерации Go-типов. Ниже приведены ключевые схемы, определяющие структуру конфигурации нагрузки, передаваемой из CLI в контроллер.
+
+\subsubsection*{Загрузка конфигурации}
+Эндпоинт \texttt{POST /api/v1/controller/load-configuration} принимает JSON-объект \newline \texttt{LoadConfigurationRequest}, содержащий массив задач. Аутентификация --- по заголовку \texttt{X-API-Key}, опциональный заголовок \texttt{X-Actor} записывается как инициатор прогона. В ответе возвращаются идентификатор прогона (\texttt{runId}) и массив идентификаторов созданных задач.
+
+\begin{lstlisting}[language=yaml,caption={Схема запроса LoadConfigurationRequest (OpenAPI)}]
+LoadConfigurationRequest:
+  type: object
+  required: tasks
+  properties:
+    tasks:
+      type: array
+      items:
+        $ref: '#/components/schemas/Task'
+
+Task:
+  type: object
+  required: [name, description, url, methods]
+  properties:
+    name:        { type: string }
+    description: { type: string }
+    url:         { type: string, format: uri }
+    methods:
+      type: array
+      items:
+        $ref: '#/components/schemas/Method'
+
+Method:
+  type: object
+  required: [method, body, headers, loadProfile]
+  properties:
+    method:
+      type: string
+      enum: [GET, POST, PUT, PATCH, DELETE]
+    queryParameters:
+      type: array
+      items:
+        $ref: '#/components/schemas/QueryParameter'
+    body: { description: "Any valid JSON" }
+    headers:
+      type: array
+      items:
+        $ref: '#/components/schemas/Header'
+    loadProfile:
+      $ref: '#/components/schemas/LoadProfile'
+\end{lstlisting}
+
+\subsubsection*{Профили нагрузки в OpenAPI}
+Поле \texttt{loadProfile} использует механизм \texttt{oneOf} с дискриминатором по полю \texttt{profileType}. Каждый профиль определяет собственный набор обязательных параметров:
+
+\begin{lstlisting}[language=yaml,caption={Схемы профилей нагрузки (OpenAPI)}]
+LoadProfile:
+  oneOf:
+    - $ref: '#/components/schemas/UniformLoadProfile'
+    - $ref: '#/components/schemas/SteppedLoadProfile'
+    - $ref: '#/components/schemas/LinearRampLoadProfile'
+    - $ref: '#/components/schemas/SpikeLoadProfile'
+  discriminator:
+    propertyName: profileType
+
+UniformLoadProfile:
+  required: [profileType, targetRps, durationSeconds]
+  properties:
+    profileType:     { enum: [uniform] }
+    targetRps:       { type: number, minimum: 0 }
+    durationSeconds: { type: number, minimum: 0.001 }
+
+SteppedLoadProfile:
+  required: [profileType, stepWidthSeconds, stepCount,
+             startRps, endRps]
+  properties:
+    profileType:      { enum: [stepped] }
+    stepWidthSeconds: { type: number, minimum: 0.001 }
+    stepCount:        { type: integer, minimum: 1 }
+    startRps:         { type: number, minimum: 0 }
+    endRps:           { type: number, minimum: 0 }
+
+LinearRampLoadProfile:
+  required: [profileType, rampDurationSeconds,
+             startRps, endRps]
+  properties:
+    profileType:         { enum: [linear_ramp] }
+    rampDurationSeconds: { type: number, minimum: 0.001 }
+    startRps:            { type: number, minimum: 0 }
+    endRps:              { type: number, minimum: 0 }
+    holdDurationSeconds: { type: number, minimum: 0 }
+
+SpikeLoadProfile:
+  required: [profileType, baseRps, spikeRps,
+             spikeDurationSeconds, cooldownDurationSeconds]
+  properties:
+    profileType:             { enum: [spike] }
+    baseRps:                 { type: number, minimum: 0 }
+    spikeRps:                { type: number, minimum: 0 }
+    spikeDurationSeconds:    { type: number, minimum: 0.001 }
+    cooldownDurationSeconds: { type: number, minimum: 0 }
+\end{lstlisting}
+
+\subsubsection*{Путь конфигурации: CLI $\to$ контроллер $\to$ БД}
+При отправке прогона CLI выполняет следующую цепочку преобразований:
+\begin{enumerate}
+  \item CLI читает YAML-файл и десериализует его в структуру \texttt{cli.LoadConfiguration} с помощью декодера в строгом режиме (неизвестные поля вызывают ошибку).
+  \item Конфигурация валидируется локально: проверяются обязательные поля задач и методов, параметры профилей нагрузки по типу.
+  \item Структура конвертируется в типы OpenAPI (\texttt{controllerapi.LoadConfigurationRequest}) и сериализуется в JSON.
+  \item JSON отправляется на \texttt{POST /api/v1/controller/load-configuration} с заголовками \texttt{X-API-Key} и \texttt{X-Actor}.
+  \item Контроллер повторно валидирует конфигурацию, вычисляет SHA-256 хэш и в единой транзакции создаёт записи в таблицах \texttt{controller\_runs}, \texttt{controller\_run\_tasks}, \texttt{controller\_run\_methods}, \texttt{controller\_run\_method\_query\_parameters} и \newline \texttt{controller\_run\_method\_headers}.
+  \item Контроллер возвращает идентификатор прогона в теле ответа и в заголовке \texttt{X-Run-Id}.
+\end{enumerate}
+
+\subsection{Тестирование}
+В проекте реализована многоуровневая стратегия тестирования, разделённая на четыре слоя в зависимости от степени изоляции и используемой инфраструктуры.
+
+\subsubsection*{Unit-тесты}
+Быстрые тесты без внешних зависимостей, проверяющие отдельные компоненты в изоляции:
+\begin{itemize}
+  \item \texttt{internal/cli/config\_test.go} --- парсинг YAML, валидация конфигурации, конвертация в типы OpenAPI;
+  \item \texttt{internal/cli/client\_test.go} --- HTTP-клиент CLI к API контроллера (с использованием \texttt{httptest});
+  \item \texttt{internal/controller/service/load\_configuration\_test.go} --- сервис создания прогона;
+  \item \texttt{internal/controller/service/runs\_test.go} --- сервис списка, деталей и результатов прогонов;
+  \item \texttt{internal/controller/httpapi/handler\_test.go} --- обработчики HTTP (прямой вызов handler без mux);
+  \item \texttt{internal/controller/httpapi/middleware\_test.go} --- \texttt{APIKeyMiddleware}, \newline \texttt{LoggingMiddleware}.
+\end{itemize}
+
+\subsubsection*{Smoke-тесты маршрутизации}
+Запросы проходят через полный HTTP-стек: сгенерированный из OpenAPI роутер \newline (\texttt{HandlerWithOptions}), middleware аутентификации и логирования, обработчики. Проверяется корректность маршрутов, разбор path- и query-параметров, передача заголовков \texttt{X-Actor} и \texttt{X-API-Key}:
+\begin{itemize}
+  \item \texttt{internal/controller/httpapi/router\_test.go}
+\end{itemize}
+
+\subsubsection*{E2E-тесты CLI $\to$ контроллер}
+Цепочка вызовов из CLI через реальный HTTP-сервер с \texttt{httpapi.Handler} и роутером, но без базы данных (сервисный слой заменён заглушкой):
+\begin{itemize}
+  \item \texttt{cmd/cli/main\_e2e\_test.go} --- последовательность \texttt{run} $\to$ \texttt{runs list} $\to$ \texttt{runs get} $\to$ \texttt{runs results}.
+\end{itemize}
+
+\subsubsection*{Интеграционные тесты с Docker}
+Тесты с build-тегом \texttt{integration}, требующие Docker daemon. При запуске автоматически поднимается временный контейнер \texttt{postgres:17-alpine} через библиотеку \texttt{testcontainers-go}, на него накатывается миграция из \newline \texttt{db/migrations/controller/000001\_controller\_schema.up.sql}, выполняются реальные SQL-операции, после завершения контейнер удаляется.
+
+\begin{itemize}
+  \item \texttt{internal/controller/storage/postgres/repository\_integration\_test.go} --- SQL-слой: создание прогона, чтение списка и деталей, регистрация heartbeat, upsert состояния участника с записью истории переходов, сохранение и чтение результатов прогона.
+  \item \texttt{cmd/cli/full\_flow\_integration\_test.go} --- полный сценарий от пользователя до базы данных: PostgreSQL + \texttt{Repository} + \texttt{LoadConfigurationService} + HTTP handler + команды CLI.
+\end{itemize}
+
+Интеграционные тесты запускаются отдельно от основного набора:
+\begin{lstlisting}[language=bash,caption={Запуск интеграционных тестов}]
+go test -tags=integration \
+  ./internal/controller/storage/postgres \
+  ./cmd/cli
+\end{lstlisting}
+
+\subsection{Вклад участников}
+Ниже приведено распределение работ по подразделам данной главы.
+
+\textbf{Поляков Иван} выполнил работы, описанные в следующих подразделах:
+\begin{itemize}
+  \item «Состояния нагрузочного узла» и «Автомат состояний нагрузочного узла»~--- проектирование и реализация конечного автомата \texttt{StateMachine};
+  \item «HTTP API нагрузочного узла»~--- HTTP-сервер узла для приёма команд контроллера;
+  \item «Генерация нагрузки»~--- подготовка плана, планировщик с пулом воркеров, реализация четырёх профилей \texttt{RateController}, механизм отправки запросов и сбора счётчиков;
+  \item «Fixture-выражения»~--- парсер и набор генераторов динамических данных;
+  \item «Сбор метрик и наблюдаемость»~--- экспорт метрик нагрузки через Prometheus endpoint для визуализации в Grafana;
+  \item часть подраздела «Протокол взаимодействия контроллера и узлов»~--- интеграция с Apache Kafka в качестве потребителя назначений.
+\end{itemize}
+
+\textbf{Новицкий Виктор} выполнил работы, описанные в следующих подразделах:
+\begin{itemize}
+  \item «Консольный клиент (CLI)»~--- парсинг YAML, валидация конфигурации, HTTP-клиент к API контроллера, команды управления прогонами;
+  \item «HTTP API контроллера»~--- REST API с кодогенерацией из OpenAPI-спецификации;
+  \item «OpenAPI-спецификация контроллера»~--- описание контрактов, схем запросов и профилей нагрузки, цепочка доставки конфигурации от CLI до БД;
+  \item «Схема базы данных контроллера»~--- проектирование нормализованной схемы PostgreSQL, миграции;
+  \item «Статусы прогона на контроллере»~--- реализация жизненного цикла прогона в сервисном слое;
+  \item «Тестирование»~--- unit-тесты, smoke-тесты, E2E и интеграционные тесты с \texttt{testcontainers-go};
+  \item часть подраздела «Протокол взаимодействия контроллера и узлов»~--- публикация назначений в Kafka со стороны контроллера;
+  \item развёртывание стека мониторинга: конфигурация Prometheus и провижининг дашбордов Grafana.
+\end{itemize}
+
+Подразделы «Логическая схема взаимодействия», «Назначение основных компонентов», «Файловая структура проекта», «Конфигурация нагрузочного теста», «Профили нагрузки» и «Сценарий выполнения распределённого теста» подготовлены совместно.
 
 \subsection{Исходный код}
 Исходный код проекта доступен в \href{https://github.com/FoggGhostt/distributed-load-testing-application}{репозитории}.
