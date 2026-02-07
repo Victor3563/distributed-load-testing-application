@@ -107,6 +107,8 @@ components:
             - running
             - finished
             - failed
+            - skipped
+            - timed_out
         runId:
           type: string
         lastError:

@@ -100,6 +100,84 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/controller/runs/{runId}/start:
+    post:
+      tags:
+        - Runs
+      operationId: startRun
+      summary: Start a prepared run on selected load nodes
+      parameters:
+        - $ref: '#/components/parameters/RunIdPath'
+      responses:
+        '200':
+          description: Run start command accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartRunResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/controller/nodes/{nodeId}/heartbeat:
+    post:
+      tags:
+        - Nodes
+      operationId: registerNodeHeartbeat
+      summary: Register or refresh node heartbeat
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeartbeatUpdate'
+      responses:
+        '200':
+          description: Heartbeat acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/controller/nodes/{nodeId}/status:
+    post:
+      tags:
+        - Nodes
+      operationId: updateNodeStatus
+      summary: Report a state transition from a load node
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusUpdate'
+      responses:
+        '200':
+          description: Status acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -131,9 +209,22 @@ components:
       schema:
         type: string
       description: Run identifier.
+    NodeIdPath:
+      name: nodeId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Unique identifier of the load node.
   responses:
     BadRequest:
       description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Request conflicts with current run state
       content:
         application/json:
           schema:
@@ -218,6 +309,18 @@ components:
         finishedAt:
           type: string
           format: date-time
+      additionalProperties: false
+
+    StartRunResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - starting
+            - running
       additionalProperties: false
 
     RunDetailsResponse:
@@ -356,6 +459,55 @@ components:
           format: date-time
       additionalProperties: false
 
+    HeartbeatUpdate:
+      type: object
+      required:
+        - status
+        - timestamp
+      properties:
+        displayName:
+          type: string
+        advertisedAddr:
+          type: string
+        status:
+          type: string
+        runId:
+          type: string
+        lastError:
+          type: string
+        metadata:
+          $ref: '#/components/schemas/JsonObject'
+        payload:
+          $ref: '#/components/schemas/JsonObject'
+        timestamp:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    StatusUpdate:
+      type: object
+      required:
+        - runId
+        - status
+        - timestamp
+      properties:
+        runId:
+          type: string
+        status:
+          $ref: '#/components/schemas/NodeState'
+        assignmentVersion:
+          type: integer
+        attempt:
+          type: integer
+        error:
+          type: string
+        details:
+          $ref: '#/components/schemas/JsonObject'
+        timestamp:
+          type: string
+          format: date-time
+      additionalProperties: false
+
     RunStatus:
       type: string
       enum:
@@ -385,6 +537,15 @@ components:
     JsonObject:
       type: object
       additionalProperties: true
+
+    AckResponse:
+      type: object
+      required:
+        - acknowledged
+      properties:
+        acknowledged:
+          type: boolean
+      additionalProperties: false
 
     Task:
       type: object

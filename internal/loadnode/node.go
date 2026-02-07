@@ -76,6 +76,8 @@ func (n *Node) StartTest() error {
 	n.runCancel = cancel
 	n.mu.Unlock()
 
+	n.notify(plan.RunID, StateRunning, "")
+
 	go func() {
 		defer cancel()
 

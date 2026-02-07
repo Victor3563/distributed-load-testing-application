@@ -3,6 +3,8 @@ package loadnode
 import (
 	"context"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,14 +12,16 @@ import (
 )
 
 type KafkaReaderConfig struct {
-	Brokers        []string
-	Topic          string
-	GroupID        string
-	MinBytes       int
-	MaxBytes       int
-	MaxWait        time.Duration
-	CommitInterval time.Duration
-	StartOffset    int64
+	Brokers                []string
+	Topic                  string
+	GroupID                string
+	MinBytes               int
+	MaxBytes               int
+	MaxWait                time.Duration
+	CommitInterval         time.Duration
+	StartOffset            int64
+	WatchPartitionChanges  bool
+	PartitionWatchInterval time.Duration
 }
 
 func NewKafkaReader(cfg KafkaReaderConfig) (MessageReader, error) {
@@ -49,18 +53,60 @@ func NewKafkaReader(cfg KafkaReaderConfig) (MessageReader, error) {
 		cfg.StartOffset = kafka.FirstOffset
 	}
 
-	reader := kafka.NewReader(kafka.ReaderConfig{
-		Brokers:        cfg.Brokers,
-		GroupID:        cfg.GroupID,
-		Topic:          cfg.Topic,
-		MinBytes:       cfg.MinBytes,
-		MaxBytes:       cfg.MaxBytes,
-		MaxWait:        cfg.MaxWait,
-		CommitInterval: cfg.CommitInterval,
-		StartOffset:    cfg.StartOffset,
-	})
+	if err := ensureTopicExists(context.Background(), cfg.Brokers[0], cfg.Topic); err != nil {
+		return nil, fmt.Errorf("ensure kafka topic exists: %w", err)
+	}
+
+	reader := kafka.NewReader(buildKafkaReaderConfig(cfg))
 
 	return &kafkaReaderAdapter{reader: reader}, nil
+}
+
+func buildKafkaReaderConfig(cfg KafkaReaderConfig) kafka.ReaderConfig {
+	if cfg.WatchPartitionChanges == false {
+		cfg.WatchPartitionChanges = true
+	}
+	if cfg.PartitionWatchInterval == 0 {
+		cfg.PartitionWatchInterval = 2 * time.Second
+	}
+
+	return kafka.ReaderConfig{
+		Brokers:                cfg.Brokers,
+		GroupID:                cfg.GroupID,
+		Topic:                  cfg.Topic,
+		MinBytes:               cfg.MinBytes,
+		MaxBytes:               cfg.MaxBytes,
+		MaxWait:                cfg.MaxWait,
+		CommitInterval:         cfg.CommitInterval,
+		StartOffset:            cfg.StartOffset,
+		WatchPartitionChanges:  cfg.WatchPartitionChanges,
+		PartitionWatchInterval: cfg.PartitionWatchInterval,
+	}
+}
+
+func ensureTopicExists(ctx context.Context, broker, topic string) error {
+	conn, err := kafka.DialContext(ctx, "tcp", broker)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	controller, err := conn.Controller()
+	if err != nil {
+		return err
+	}
+
+	controllerConn, err := kafka.DialContext(ctx, "tcp", net.JoinHostPort(controller.Host, strconv.Itoa(controller.Port)))
+	if err != nil {
+		return err
+	}
+	defer controllerConn.Close()
+
+	return controllerConn.CreateTopics(kafka.TopicConfig{
+		Topic:             topic,
+		NumPartitions:     1,
+		ReplicationFactor: 1,
+	})
 }
 
 type kafkaReaderAdapter struct {

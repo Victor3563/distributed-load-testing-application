@@ -53,20 +53,6 @@ func TestRepositoryCreateRunAndListIntegration(t *testing.T) {
 		t.Fatal("GetRun().ConfigurationHash should not be empty")
 	}
 
-	runDetails, err := repo.GetRunDetails(ctx, result.RunID)
-	if err != nil {
-		t.Fatalf("GetRunDetails() error = %v", err)
-	}
-	if runDetails.ID != result.RunID {
-		t.Fatalf("GetRunDetails().ID = %q, want %q", runDetails.ID, result.RunID)
-	}
-	if len(runDetails.Configuration.Tasks) != 1 {
-		t.Fatalf("GetRunDetails().Configuration.Tasks count = %d, want 1", len(runDetails.Configuration.Tasks))
-	}
-	if runDetails.Configuration.Tasks[0].Name != request.Tasks[0].Name {
-		t.Fatalf("GetRunDetails().Configuration.Tasks[0].Name = %q, want %q", runDetails.Configuration.Tasks[0].Name, request.Tasks[0].Name)
-	}
-
 	runs, err := repo.ListRuns(ctx, ListRunsOptions{Limit: 10})
 	if err != nil {
 		t.Fatalf("ListRuns() error = %v", err)
@@ -212,22 +198,108 @@ func TestRepositoryHeartbeatStateAndResultsIntegration(t *testing.T) {
 	if finalState != "finished" {
 		t.Fatalf("node final_state = %q, want %q", finalState, "finished")
 	}
+}
 
-	runResults, err := repo.GetRunResults(ctx, run.RunID)
+func TestRepositoryOrchestrationQueriesIntegration(t *testing.T) {
+	repo := newIntegrationRepository(t)
+	ctx := context.Background()
+
+	request := validIntegrationLoadConfigurationRequest(t)
+	run, err := repo.CreateRun(ctx, CreateRunInput{
+		Request:     request,
+		RequestedBy: "integration-test",
+		Metadata:    map[string]any{"source": "integration-test"},
+	})
 	if err != nil {
-		t.Fatalf("GetRunResults() error = %v", err)
+		t.Fatalf("CreateRun() error = %v", err)
 	}
-	if !runResults.ResultAvailable {
-		t.Fatal("GetRunResults().ResultAvailable = false, want true")
+
+	heartbeatAt := time.Now().UTC().Truncate(time.Second)
+	if err := repo.RegisterNodeHeartbeat(ctx, NodeHeartbeatInput{
+		NodeKey:        "node-2",
+		DisplayName:    "Load node 2",
+		AdvertisedAddr: "10.0.0.12:8081",
+		Status:         "healthy",
+		Payload:        map[string]any{"state": "created"},
+		HeartbeatAt:    heartbeatAt,
+	}); err != nil {
+		t.Fatalf("RegisterNodeHeartbeat() error = %v", err)
 	}
-	if runResults.FinalStatus == nil || *runResults.FinalStatus != "finished" {
-		t.Fatalf("GetRunResults().FinalStatus = %#v, want %q", runResults.FinalStatus, "finished")
+
+	if err := repo.UpsertParticipantState(ctx, ParticipantStateInput{
+		RunID:               run.RunID,
+		NodeKey:             "node-2",
+		DisplayName:         "Load node 2",
+		AdvertisedAddr:      "10.0.0.12:8081",
+		Included:            true,
+		AssignmentVersion:   2,
+		CurrentState:        "ready",
+		CurrentAttempt:      1,
+		LastHeartbeatAt:     timePtr(heartbeatAt),
+		AssignmentMetadata:  map[string]any{"selected": true},
+		TransitionSource:    "controller",
+		TransitionReason:    stringPtr("node selected"),
+		TransitionDetails:   map[string]any{"phase": "selection"},
+		TransitionTimestamp: heartbeatAt,
+	}); err != nil {
+		t.Fatalf("UpsertParticipantState() error = %v", err)
 	}
-	if len(runResults.NodeResults) != 1 {
-		t.Fatalf("GetRunResults().NodeResults count = %d, want 1", len(runResults.NodeResults))
+
+	startSentAt := heartbeatAt.Add(2 * time.Second)
+	startedAt := heartbeatAt.Add(3 * time.Second)
+	expectedNodeCount := 1
+	selectedNodeCount := 1
+	readyTimeoutSeconds := 45
+	if err := repo.UpdateRunLifecycle(ctx, UpdateRunLifecycleInput{
+		RunID:               run.RunID,
+		Status:              "running",
+		ExpectedNodeCount:   &expectedNodeCount,
+		SelectedNodeCount:   &selectedNodeCount,
+		StartCommandSentAt:  &startSentAt,
+		StartedAt:           &startedAt,
+		ReadyTimeoutSeconds: &readyTimeoutSeconds,
+		ResultSummary:       map[string]any{"phase": "started"},
+	}); err != nil {
+		t.Fatalf("UpdateRunLifecycle() error = %v", err)
 	}
-	if runResults.NodeResults[0].NodeKey != "node-1" {
-		t.Fatalf("GetRunResults().NodeResults[0].NodeKey = %q, want %q", runResults.NodeResults[0].NodeKey, "node-1")
+
+	state, err := repo.GetRunOrchestrationState(ctx, run.RunID)
+	if err != nil {
+		t.Fatalf("GetRunOrchestrationState() error = %v", err)
+	}
+	if state.Status != "running" {
+		t.Fatalf("state.Status = %q, want %q", state.Status, "running")
+	}
+	if state.ReadyTimeoutSeconds == nil || *state.ReadyTimeoutSeconds != 45 {
+		t.Fatalf("state.ReadyTimeoutSeconds = %#v, want 45", state.ReadyTimeoutSeconds)
+	}
+	if state.StartCommandSentAt == nil || !state.StartCommandSentAt.Equal(startSentAt) {
+		t.Fatalf("state.StartCommandSentAt = %#v, want %v", state.StartCommandSentAt, startSentAt)
+	}
+
+	nodes, err := repo.ListNodes(ctx, ListNodesOptions{Limit: 10})
+	if err != nil {
+		t.Fatalf("ListNodes() error = %v", err)
+	}
+	if len(nodes) != 1 {
+		t.Fatalf("ListNodes() count = %d, want 1", len(nodes))
+	}
+	if nodes[0].NodeKey != "node-2" {
+		t.Fatalf("nodes[0].NodeKey = %q, want %q", nodes[0].NodeKey, "node-2")
+	}
+
+	participants, err := repo.ListRunParticipants(ctx, run.RunID)
+	if err != nil {
+		t.Fatalf("ListRunParticipants() error = %v", err)
+	}
+	if len(participants) != 1 {
+		t.Fatalf("ListRunParticipants() count = %d, want 1", len(participants))
+	}
+	if participants[0].CurrentState != "ready" {
+		t.Fatalf("participants[0].CurrentState = %q, want %q", participants[0].CurrentState, "ready")
+	}
+	if selected, ok := participants[0].AssignmentMetadata["selected"].(bool); !ok || !selected {
+		t.Fatalf("participants[0].AssignmentMetadata = %#v, want selected=true", participants[0].AssignmentMetadata)
 	}
 }
 

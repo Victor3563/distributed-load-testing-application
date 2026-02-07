@@ -28,10 +28,6 @@ type RunSummary struct {
 	FinishedAt        *time.Time
 }
 
-type ListRunsOptions struct {
-	Limit int
-}
-
 type RunDetails struct {
 	ID                   string
 	Status               string
@@ -80,6 +76,50 @@ type NodeRunResult struct {
 	Artifacts          controllerapi.JsonObject
 	ReportLocation     *string
 	CompletedAt        *time.Time
+}
+
+type RunOrchestrationState struct {
+	ID                  string
+	Status              string
+	ReadyTimeoutSeconds *int
+	ExpectedNodeCount   int
+	SelectedNodeCount   int
+	CreatedAt           time.Time
+	StartedAt           *time.Time
+	FinishedAt          *time.Time
+	StartCommandSentAt  *time.Time
+}
+
+type NodeRecord struct {
+	NodeKey             string
+	DisplayName         string
+	AdvertisedAddr      string
+	LastHeartbeatAt     *time.Time
+	LastHeartbeatStatus string
+	Metadata            map[string]any
+}
+
+type ParticipantRecord struct {
+	RunID               string
+	NodeKey             string
+	DisplayName         string
+	AdvertisedAddr      string
+	Included            bool
+	AssignmentVersion   int
+	CurrentState        string
+	CurrentAttempt      int
+	LastHeartbeatAt     *time.Time
+	LastError           *string
+	AssignmentMetadata  map[string]any
+	LastStateChangedAt  time.Time
+}
+
+type ListRunsOptions struct {
+	Limit int
+}
+
+type ListNodesOptions struct {
+	Limit int
 }
 
 type NodeHeartbeatInput struct {
@@ -137,4 +177,17 @@ type NodeRunResultInput struct {
 	Artifacts          map[string]any
 	ReportLocation     *string
 	CompletedAt        *time.Time
+}
+
+type UpdateRunLifecycleInput struct {
+	RunID               string
+	Status              string
+	ExpectedNodeCount   *int
+	SelectedNodeCount   *int
+	ScheduledAt         *time.Time
+	StartedAt           *time.Time
+	FinishedAt          *time.Time
+	StartCommandSentAt  *time.Time
+	ReadyTimeoutSeconds *int
+	ResultSummary       map[string]any
 }

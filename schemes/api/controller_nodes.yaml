@@ -11,6 +11,37 @@ security:
   - ApiKeyAuth: []
 
 paths:
+  /api/v1/controller/nodes/{nodeId}/heartbeat:
+    post:
+      tags:
+        - Node heartbeat
+      operationId: registerNodeHeartbeat
+      summary: Register or refresh node heartbeat
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeartbeatUpdate'
+      responses:
+        '200':
+          description: Heartbeat acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResponse'
+        '400':
+          description: Invalid payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/controller/nodes/{nodeId}/status:
     post:
       tags:
@@ -51,6 +82,32 @@ components:
       in: header
       name: X-API-Key
   schemas:
+    HeartbeatUpdate:
+      type: object
+      required:
+        - status
+        - timestamp
+      properties:
+        displayName:
+          type: string
+        advertisedAddr:
+          type: string
+        status:
+          type: string
+        runId:
+          type: string
+        lastError:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+        payload:
+          type: object
+          additionalProperties: true
+        timestamp:
+          type: string
+          format: date-time
+      additionalProperties: false
     StatusUpdate:
       type: object
       required:
@@ -63,11 +120,14 @@ components:
         status:
           type: string
           enum:
+            - created
             - preparing
             - ready
             - running
             - finished
             - failed
+            - skipped
+            - timed_out
         error:
           type: string
           description: Human-readable error message (populated only when status is "failed")

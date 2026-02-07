@@ -7,11 +7,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	controllerapi "github.com/FoggGhostt/distributed-load-testing-application/gen/openapi/controller"
+	controllerkafka "github.com/FoggGhostt/distributed-load-testing-application/internal/controller/kafka"
 	"github.com/FoggGhostt/distributed-load-testing-application/internal/controller/httpapi"
+	"github.com/FoggGhostt/distributed-load-testing-application/internal/controller/nodeclient"
 	"github.com/FoggGhostt/distributed-load-testing-application/internal/controller/service"
 	"github.com/FoggGhostt/distributed-load-testing-application/internal/controller/storage/postgres"
 )
@@ -22,6 +25,9 @@ func main() {
 	httpAddr := env("HTTP_ADDR", ":8080")
 	databaseURL := env("DATABASE_URL", "postgres://controller:controller@localhost:5432/controller?sslmode=disable")
 	apiKey := os.Getenv("CONTROLLER_API_KEY")
+	nodeAPIKey := os.Getenv("NODE_API_KEY")
+	kafkaTopic := env("CONTROLLER_KAFKA_TOPIC", "loadnode.assignments")
+	kafkaBrokers := splitCSV(env("CONTROLLER_KAFKA_BROKERS", "localhost:9094"))
 
 	startupCtx, startupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer startupCancel()
@@ -32,8 +38,28 @@ func main() {
 	}
 	defer repository.Close()
 
+	assignmentProducer, err := controllerkafka.NewAssignmentProducer(controllerkafka.Config{
+		Brokers: kafkaBrokers,
+		Topic:   kafkaTopic,
+	})
+	if err != nil {
+		logger.Fatalf("create assignment producer: %v", err)
+	}
+	defer assignmentProducer.Close()
+
+	nodeHTTPClient := nodeclient.New(nodeclient.Config{
+		APIKey:  nodeAPIKey,
+		Timeout: 10 * time.Second,
+	})
+
 	controllerHandler := httpapi.NewHandler(
-		service.NewLoadConfigurationService(repository),
+		service.NewLoadConfigurationService(service.Config{
+			Store:               repository,
+			Publisher:           assignmentProducer,
+			NodeClient:          nodeHTTPClient,
+			ReadyTimeoutSeconds: 30,
+			HeartbeatFreshness:  15 * time.Second,
+		}),
 	)
 
 	rootMux := http.NewServeMux()
@@ -106,4 +132,16 @@ func env(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func splitCSV(value string) []string {
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			result = append(result, part)
+		}
+	}
+	return result
 }

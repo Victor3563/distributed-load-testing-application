@@ -18,6 +18,8 @@ const (
 	StateRunning   State = "running"
 	StateFinished  State = "finished"
 	StateFailed    State = "failed"
+	StateSkipped   State = "skipped"
+	StateTimedOut  State = "timed_out"
 )
 
 type Snapshot struct {

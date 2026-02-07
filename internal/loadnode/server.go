@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // Server exposes the load-node HTTP API used by the controller
@@ -12,10 +13,14 @@ import (
 type Server struct {
 	node       *Node
 	httpServer *http.Server
+	apiKey     string
 }
 
-func NewServer(node *Node, addr string) *Server {
-	s := &Server{node: node}
+func NewServer(node *Node, addr, apiKey string) *Server {
+	s := &Server{
+		node:   node,
+		apiKey: strings.TrimSpace(apiKey),
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/node/start", s.handleStart)
@@ -24,7 +29,7 @@ func NewServer(node *Node, addr string) *Server {
 
 	s.httpServer = &http.Server{
 		Addr:    addr,
-		Handler: mux,
+		Handler: s.withAPIKey(mux),
 	}
 	return s
 }
@@ -97,4 +102,14 @@ func writeJSON(w http.ResponseWriter, code int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) withAPIKey(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.apiKey != "" && r.Header.Get("X-API-Key") != s.apiKey {
+			writeJSON(w, http.StatusUnauthorized, errorBody{Error: "invalid api key"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

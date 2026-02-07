@@ -459,6 +459,7 @@ func (r *Repository) GetRunResults(ctx context.Context, runID string) (RunResult
 			nodeSummary   []byte
 			nodeArtifacts []byte
 		)
+
 		if err := rows.Scan(
 			&node.NodeKey,
 			&node.DisplayName,
@@ -486,12 +487,210 @@ func (r *Repository) GetRunResults(ctx context.Context, runID string) (RunResult
 
 		results.NodeResults = append(results.NodeResults, node)
 	}
-
 	if err := rows.Err(); err != nil {
 		return RunResults{}, fmt.Errorf("iterate node run results: %w", err)
 	}
 
 	return results, nil
+}
+
+func (r *Repository) GetRunOrchestrationState(ctx context.Context, runID string) (RunOrchestrationState, error) {
+	const query = `SELECT
+		id::text,
+		status::text,
+		ready_timeout_seconds,
+		expected_node_count,
+		selected_node_count,
+		created_at,
+		started_at,
+		finished_at,
+		start_command_sent_at
+	FROM controller_runs
+	WHERE id = $1::uuid`
+
+	var state RunOrchestrationState
+	err := r.pool.QueryRow(ctx, query, runID).Scan(
+		&state.ID,
+		&state.Status,
+		&state.ReadyTimeoutSeconds,
+		&state.ExpectedNodeCount,
+		&state.SelectedNodeCount,
+		&state.CreatedAt,
+		&state.StartedAt,
+		&state.FinishedAt,
+		&state.StartCommandSentAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunOrchestrationState{}, ErrRunNotFound
+	}
+	if err != nil {
+		return RunOrchestrationState{}, fmt.Errorf("query run orchestration state: %w", err)
+	}
+
+	return state, nil
+}
+
+func (r *Repository) UpdateRunLifecycle(ctx context.Context, input UpdateRunLifecycleInput) error {
+	if strings.TrimSpace(input.RunID) == "" {
+		return errors.New("run_id is required")
+	}
+	if strings.TrimSpace(input.Status) == "" {
+		return errors.New("status is required")
+	}
+
+	resultSummaryJSON, err := marshalJSONObject(input.ResultSummary)
+	if err != nil {
+		return err
+	}
+
+	commandTag, err := r.pool.Exec(
+		ctx,
+		`UPDATE controller_runs
+		SET status = $2::controller_run_status,
+			expected_node_count = COALESCE($3, expected_node_count),
+			selected_node_count = COALESCE($4, selected_node_count),
+			scheduled_at = COALESCE($5, scheduled_at),
+			started_at = COALESCE($6, started_at),
+			finished_at = COALESCE($7, finished_at),
+			start_command_sent_at = COALESCE($8, start_command_sent_at),
+			ready_timeout_seconds = COALESCE($9, ready_timeout_seconds),
+			result_summary = CASE
+				WHEN $10::jsonb = '{}'::jsonb THEN result_summary
+				ELSE $10::jsonb
+			END,
+			updated_at = NOW()
+		WHERE id = $1::uuid`,
+		input.RunID,
+		input.Status,
+		input.ExpectedNodeCount,
+		input.SelectedNodeCount,
+		input.ScheduledAt,
+		input.StartedAt,
+		input.FinishedAt,
+		input.StartCommandSentAt,
+		input.ReadyTimeoutSeconds,
+		resultSummaryJSON,
+	)
+	if err != nil {
+		return fmt.Errorf("update run lifecycle: %w", err)
+	}
+	if commandTag.RowsAffected() == 0 {
+		return ErrRunNotFound
+	}
+
+	return nil
+}
+
+func (r *Repository) ListNodes(ctx context.Context, options ListNodesOptions) ([]NodeRecord, error) {
+	limit := options.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+
+	rows, err := r.pool.Query(
+		ctx,
+		`SELECT
+			node_key,
+			COALESCE(display_name, ''),
+			COALESCE(advertised_addr, ''),
+			last_heartbeat_at,
+			COALESCE(last_heartbeat_status, ''),
+			metadata
+		FROM controller_nodes
+		ORDER BY COALESCE(last_heartbeat_at, created_at) DESC
+		LIMIT $1`,
+		limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list nodes: %w", err)
+	}
+	defer rows.Close()
+
+	nodes := make([]NodeRecord, 0, limit)
+	for rows.Next() {
+		var node NodeRecord
+		var metadataJSON []byte
+		if err := rows.Scan(
+			&node.NodeKey,
+			&node.DisplayName,
+			&node.AdvertisedAddr,
+			&node.LastHeartbeatAt,
+			&node.LastHeartbeatStatus,
+			&metadataJSON,
+		); err != nil {
+			return nil, fmt.Errorf("scan node: %w", err)
+		}
+		node.Metadata, err = unmarshalJSONObject(metadataJSON)
+		if err != nil {
+			return nil, fmt.Errorf("decode node metadata: %w", err)
+		}
+		nodes = append(nodes, node)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate nodes: %w", err)
+	}
+
+	return nodes, nil
+}
+
+func (r *Repository) ListRunParticipants(ctx context.Context, runID string) ([]ParticipantRecord, error) {
+	rows, err := r.pool.Query(
+		ctx,
+		`SELECT
+			p.run_id::text,
+			n.node_key,
+			COALESCE(n.display_name, ''),
+			COALESCE(n.advertised_addr, ''),
+			p.included,
+			p.assignment_version,
+			p.current_state::text,
+			p.current_attempt,
+			p.last_heartbeat_at,
+			p.last_error,
+			p.assignment_metadata,
+			p.last_state_changed_at
+		FROM controller_run_participants p
+		INNER JOIN controller_nodes n ON n.id = p.node_id
+		WHERE p.run_id = $1::uuid
+		ORDER BY n.node_key`,
+		runID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list run participants: %w", err)
+	}
+	defer rows.Close()
+
+	var participants []ParticipantRecord
+	for rows.Next() {
+		var participant ParticipantRecord
+		var metadataJSON []byte
+		if err := rows.Scan(
+			&participant.RunID,
+			&participant.NodeKey,
+			&participant.DisplayName,
+			&participant.AdvertisedAddr,
+			&participant.Included,
+			&participant.AssignmentVersion,
+			&participant.CurrentState,
+			&participant.CurrentAttempt,
+			&participant.LastHeartbeatAt,
+			&participant.LastError,
+			&metadataJSON,
+			&participant.LastStateChangedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan participant: %w", err)
+		}
+		participant.AssignmentMetadata, err = unmarshalJSONObject(metadataJSON)
+		if err != nil {
+			return nil, fmt.Errorf("decode participant assignment metadata: %w", err)
+		}
+		participants = append(participants, participant)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate participants: %w", err)
+	}
+
+	return participants, nil
 }
 
 func (r *Repository) RegisterNodeHeartbeat(ctx context.Context, input NodeHeartbeatInput) error {
@@ -972,6 +1171,22 @@ func marshalJSONObject(v map[string]any) ([]byte, error) {
 	return b, nil
 }
 
+func unmarshalJSONObject(data []byte) (map[string]any, error) {
+	if len(data) == 0 {
+		return map[string]any{}, nil
+	}
+
+	var value map[string]any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, err
+	}
+	if value == nil {
+		return map[string]any{}, nil
+	}
+
+	return value, nil
+}
+
 func decodeJSONObject(raw []byte) (controllerapi.JsonObject, error) {
 	if len(raw) == 0 {
 		return controllerapi.JsonObject{}, nil
@@ -984,6 +1199,7 @@ func decodeJSONObject(raw []byte) (controllerapi.JsonObject, error) {
 	if result == nil {
 		return controllerapi.JsonObject{}, nil
 	}
+
 	return result, nil
 }
 

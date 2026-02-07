@@ -12,7 +12,7 @@ import (
 	"github.com/FoggGhostt/distributed-load-testing-application/internal/controller/service"
 )
 
-type LoadConfigurationService interface {
+type ControllerService interface {
 	LoadConfiguration(
 		ctx context.Context,
 		req controllerapi.LoadConfigurationRequest,
@@ -21,14 +21,17 @@ type LoadConfigurationService interface {
 	ListRuns(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error)
 	GetRun(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error)
 	GetRunResults(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error)
+	RegisterNodeHeartbeat(ctx context.Context, nodeID string, req controllerapi.HeartbeatUpdate, sourceIP string) error
+	UpdateNodeStatus(ctx context.Context, nodeID string, req controllerapi.StatusUpdate) error
+	StartRun(ctx context.Context, runID string) (controllerapi.StartRunResponse, error)
 }
 
 type Handler struct {
-	loadConfigurationService LoadConfigurationService
+	controllerService ControllerService
 }
 
-func NewHandler(loadConfigurationService LoadConfigurationService) *Handler {
-	return &Handler{loadConfigurationService: loadConfigurationService}
+func NewHandler(controllerService ControllerService) *Handler {
+	return &Handler{controllerService: controllerService}
 }
 
 func (h *Handler) LoadConfiguration(w http.ResponseWriter, r *http.Request, params controllerapi.LoadConfigurationParams) {
@@ -49,7 +52,7 @@ func (h *Handler) LoadConfiguration(w http.ResponseWriter, r *http.Request, para
 		return
 	}
 
-	response, runID, err := h.loadConfigurationService.LoadConfiguration(
+	response, runID, err := h.controllerService.LoadConfiguration(
 		r.Context(),
 		req,
 		headerValue(params.XActor),
@@ -69,7 +72,7 @@ func (h *Handler) ListRuns(w http.ResponseWriter, r *http.Request, params contro
 		limit = int(*params.Limit)
 	}
 
-	response, err := h.loadConfigurationService.ListRuns(r.Context(), limit)
+	response, err := h.controllerService.ListRuns(r.Context(), limit)
 	if err != nil {
 		handleServiceError(w, err, "failed to list runs")
 		return
@@ -79,7 +82,7 @@ func (h *Handler) ListRuns(w http.ResponseWriter, r *http.Request, params contro
 }
 
 func (h *Handler) GetRun(w http.ResponseWriter, r *http.Request, runID controllerapi.RunIdPath) {
-	response, err := h.loadConfigurationService.GetRun(r.Context(), string(runID))
+	response, err := h.controllerService.GetRun(r.Context(), string(runID))
 	if err != nil {
 		handleServiceError(w, err, "failed to get run")
 		return
@@ -89,9 +92,58 @@ func (h *Handler) GetRun(w http.ResponseWriter, r *http.Request, runID controlle
 }
 
 func (h *Handler) GetRunResults(w http.ResponseWriter, r *http.Request, runID controllerapi.RunIdPath) {
-	response, err := h.loadConfigurationService.GetRunResults(r.Context(), string(runID))
+	response, err := h.controllerService.GetRunResults(r.Context(), string(runID))
 	if err != nil {
 		handleServiceError(w, err, "failed to get run results")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (h *Handler) RegisterNodeHeartbeat(w http.ResponseWriter, r *http.Request, nodeID string) {
+	defer r.Body.Close()
+
+	var req controllerapi.HeartbeatUpdate
+	if err := decodeSingleJSONObject(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+
+	if err := h.controllerService.RegisterNodeHeartbeat(
+		r.Context(),
+		nodeID,
+		req,
+		service.ExtractSourceIP(r.RemoteAddr),
+	); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, controllerapi.AckResponse{Acknowledged: true})
+}
+
+func (h *Handler) UpdateNodeStatus(w http.ResponseWriter, r *http.Request, nodeID string) {
+	defer r.Body.Close()
+
+	var req controllerapi.StatusUpdate
+	if err := decodeSingleJSONObject(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+
+	if err := h.controllerService.UpdateNodeStatus(r.Context(), nodeID, req); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, controllerapi.AckResponse{Acknowledged: true})
+}
+
+func (h *Handler) StartRun(w http.ResponseWriter, r *http.Request, runID string) {
+	response, err := h.controllerService.StartRun(r.Context(), runID)
+	if err != nil {
+		writeServiceError(w, err)
 		return
 	}
 
@@ -108,18 +160,36 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	})
 }
 
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		log.Printf("encode json response: %v", err)
+func decodeSingleJSONObject(r *http.Request, target any) error {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(target); err != nil {
+		return errors.New("invalid request body: " + err.Error())
 	}
+
+	var extra json.RawMessage
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return errors.New("request body must contain a single JSON object")
+	}
+
+	return nil
+}
+
+func writeServiceError(w http.ResponseWriter, err error) {
+	handleServiceError(w, err, "request failed")
 }
 
 func handleServiceError(w http.ResponseWriter, err error, internalMessage string) {
 	var validationErr service.ValidationError
 	if errors.As(err, &validationErr) {
 		writeError(w, http.StatusBadRequest, "validation_error", validationErr.Error())
+		return
+	}
+
+	var conflictErr service.ConflictError
+	if errors.As(err, &conflictErr) {
+		writeError(w, http.StatusConflict, "conflict", conflictErr.Error())
 		return
 	}
 
@@ -131,6 +201,14 @@ func handleServiceError(w http.ResponseWriter, err error, internalMessage string
 
 	log.Printf("%s: %v", internalMessage, err)
 	writeError(w, http.StatusInternalServerError, "internal_error", internalMessage)
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		log.Printf("encode json response: %v", err)
+	}
 }
 
 func headerValue(value *controllerapi.ActorHeader) string {

@@ -214,6 +214,64 @@ func (s *WorkerIntegrationSuite) TestWorkerDoesNotReadNextAssignmentWhileCurrent
 	s.Empty(finalSnapshot.LastError)
 }
 
+func (s *WorkerIntegrationSuite) TestWorkerRunConsumesAssignmentWhenTopicAppearsLater() {
+	topic := fmt.Sprintf("loadnode.assignments.%d", time.Now().UnixNano())
+	groupID := fmt.Sprintf("loadnode-group-%d", time.Now().UnixNano())
+	nodeID := "node-a"
+	s.T().Logf("starting delayed-topic test with topic=%s, groupID=%s, nodeID=%s", topic, groupID, nodeID)
+
+	reader, err := loadnode.NewKafkaReader(loadnode.KafkaReaderConfig{
+		Brokers: []string{s.brokerAddr},
+		Topic:   topic,
+		GroupID: groupID,
+	})
+	s.Require().NoError(err)
+	defer reader.Close()
+
+	stateMachine := loadnode.NewStateMachine()
+	preparedAssignments := make(chan loadnode.Assignment, 1)
+
+	worker, err := loadnode.NewWorker(loadnode.WorkerConfig{
+		NodeID:       nodeID,
+		Reader:       reader,
+		StateMachine: stateMachine,
+		Preparer: loadnode.PreparerFunc(func(ctx context.Context, assignment loadnode.Assignment) error {
+			preparedAssignments <- assignment
+			return nil
+		}),
+	})
+	s.Require().NoError(err)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	runErrCh := make(chan error, 1)
+	go func() {
+		runErrCh <- worker.Run(ctx)
+	}()
+
+	time.Sleep(3 * time.Second)
+
+	assignment := sampleAssignment(nodeID)
+	s.Require().NoError(publishAssignment(ctx, s.T(), s.brokerAddr, topic, assignment))
+
+	prepared := waitPreparedAssignment(ctx, s.T(), preparedAssignments)
+	s.Equal(assignment.RunID, prepared.RunID)
+
+	snapshot := stateMachine.Snapshot()
+	s.Equal(loadnode.StateReady, snapshot.State)
+	s.Equal(assignment.RunID, snapshot.RunID)
+
+	cancel()
+
+	select {
+	case err := <-runErrCh:
+		s.NoError(err)
+	case <-time.After(5 * time.Second):
+		s.FailNow("worker.Run did not stop after context cancellation")
+	}
+}
+
 func (s *WorkerIntegrationSuite) runCompose(ctx context.Context, args ...string) error {
 	cmdArgs := []string{"-f", s.composeFile, "-p", s.projectName}
 	cmdArgs = append(cmdArgs, args...)

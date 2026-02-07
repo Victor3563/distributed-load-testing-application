@@ -1,0 +1,465 @@
+openapi: 3.0.3
+info:
+  title: Controller API
+  version: 1.0.0
+  description: REST API for controller orchestration, node callbacks, and run lifecycle.
+servers:
+  - url: http://localhost:8080
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /api/v1/controller/load-configuration:
+    post:
+      tags:
+        - Load configuration
+      operationId: loadConfiguration
+      summary: Load configuration and dispatch run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoadConfigurationRequest'
+      responses:
+        '200':
+          description: Configuration loaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoadConfigurationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/controller/runs/{runId}/start:
+    post:
+      tags:
+        - Runs
+      operationId: startRun
+      summary: Start a prepared run on all ready nodes
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Run started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartRunResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Run cannot be started in the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/controller/nodes/{nodeId}/heartbeat:
+    post:
+      tags:
+        - Node heartbeat
+      operationId: registerNodeHeartbeat
+      summary: Register or refresh node heartbeat
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeartbeatUpdate'
+      responses:
+        '200':
+          description: Heartbeat acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/controller/nodes/{nodeId}/status:
+    post:
+      tags:
+        - Node status
+      operationId: updateNodeStatus
+      summary: Report a state transition from a load node
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Unique identifier of the reporting node
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusUpdate'
+      responses:
+        '200':
+          description: Status acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    LoadConfigurationRequest:
+      type: object
+      required:
+        - tasks
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+      additionalProperties: false
+
+    LoadConfigurationResponse:
+      type: object
+      required:
+        - tasks
+      properties:
+        tasks:
+          type: array
+          items:
+            type: string
+            description: Task id
+      additionalProperties: false
+
+    StartRunResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - starting
+            - running
+      additionalProperties: false
+
+    HeartbeatUpdate:
+      type: object
+      required:
+        - status
+        - timestamp
+      properties:
+        displayName:
+          type: string
+        advertisedAddr:
+          type: string
+        status:
+          type: string
+        runId:
+          type: string
+        lastError:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+        payload:
+          type: object
+          additionalProperties: true
+        timestamp:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    NodeState:
+      type: string
+      enum:
+        - created
+        - preparing
+        - ready
+        - running
+        - finished
+        - failed
+        - skipped
+        - timed_out
+
+    StatusUpdate:
+      type: object
+      required:
+        - runId
+        - status
+        - timestamp
+      properties:
+        runId:
+          type: string
+        status:
+          $ref: '#/components/schemas/NodeState'
+        error:
+          type: string
+          description: Human-readable error message
+        details:
+          type: object
+          additionalProperties: true
+        assignmentVersion:
+          type: integer
+          minimum: 1
+        attempt:
+          type: integer
+          minimum: 1
+        timestamp:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    AckResponse:
+      type: object
+      required:
+        - acknowledged
+      properties:
+        acknowledged:
+          type: boolean
+      additionalProperties: false
+
+    Task:
+      type: object
+      required:
+        - name
+        - description
+        - url
+        - methods
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        url:
+          type: string
+          format: uri
+        methods:
+          type: array
+          items:
+            $ref: '#/components/schemas/Method'
+      additionalProperties: false
+
+    Method:
+      type: object
+      required:
+        - method
+        - body
+        - headers
+        - loadProfile
+      properties:
+        method:
+          type: string
+          enum:
+            - GET
+            - POST
+            - PUT
+            - PATCH
+            - DELETE
+        queryParameters:
+          type: array
+          description: Query string parameters appended to the task URL for this method call.
+          items:
+            $ref: '#/components/schemas/QueryParameter'
+        body:
+          description: Any valid JSON
+        headers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Header'
+        loadProfile:
+          $ref: '#/components/schemas/LoadProfile'
+      additionalProperties: false
+
+    QueryParameter:
+      type: object
+      required:
+        - name
+        - value
+      properties:
+        name:
+          type: string
+          description: Query parameter name (without leading `?` or `&`).
+        value:
+          type: string
+          description: Query parameter value. Use repeated entries if the same name appears multiple times.
+      additionalProperties: false
+
+    LoadProfile:
+      description: >
+        Load shape for this HTTP method. The `profileType` field selects which variant applies;
+        other fields depend on the selected profile.
+      oneOf:
+        - $ref: '#/components/schemas/UniformLoadProfile'
+        - $ref: '#/components/schemas/SteppedLoadProfile'
+        - $ref: '#/components/schemas/LinearRampLoadProfile'
+        - $ref: '#/components/schemas/SpikeLoadProfile'
+      discriminator:
+        propertyName: profileType
+        mapping:
+          uniform: '#/components/schemas/UniformLoadProfile'
+          stepped: '#/components/schemas/SteppedLoadProfile'
+          linear_ramp: '#/components/schemas/LinearRampLoadProfile'
+          spike: '#/components/schemas/SpikeLoadProfile'
+
+    UniformLoadProfile:
+      type: object
+      required:
+        - profileType
+        - targetRps
+        - durationSeconds
+      properties:
+        profileType:
+          type: string
+          enum:
+            - uniform
+        targetRps:
+          type: number
+          minimum: 0
+        durationSeconds:
+          type: number
+          minimum: 0.001
+      additionalProperties: false
+
+    SteppedLoadProfile:
+      type: object
+      required:
+        - profileType
+        - stepWidthSeconds
+        - stepCount
+        - startRps
+        - endRps
+      properties:
+        profileType:
+          type: string
+          enum:
+            - stepped
+        stepWidthSeconds:
+          type: number
+          minimum: 0.001
+        stepCount:
+          type: integer
+          minimum: 1
+        startRps:
+          type: number
+          minimum: 0
+        endRps:
+          type: number
+          minimum: 0
+      additionalProperties: false
+
+    LinearRampLoadProfile:
+      type: object
+      required:
+        - profileType
+        - rampDurationSeconds
+        - startRps
+        - endRps
+      properties:
+        profileType:
+          type: string
+          enum:
+            - linear_ramp
+        rampDurationSeconds:
+          type: number
+          minimum: 0.001
+        startRps:
+          type: number
+          minimum: 0
+        endRps:
+          type: number
+          minimum: 0
+        holdDurationSeconds:
+          type: number
+          minimum: 0
+      additionalProperties: false
+
+    SpikeLoadProfile:
+      type: object
+      required:
+        - profileType
+        - baseRps
+        - spikeRps
+        - spikeDurationSeconds
+        - cooldownDurationSeconds
+      properties:
+        profileType:
+          type: string
+          enum:
+            - spike
+        baseRps:
+          type: number
+          minimum: 0
+        spikeRps:
+          type: number
+          minimum: 0
+        spikeDurationSeconds:
+          type: number
+          minimum: 0.001
+        cooldownDurationSeconds:
+          type: number
+          minimum: 0
+        durationSeconds:
+          type: number
+          minimum: 0.001
+      additionalProperties: false
+
+    Header:
+      type: object
+      required:
+        - name
+        - value
+      properties:
+        name:
+          type: string
+        value:
+          type: string
+      additionalProperties: false
+
+    ErrorResponse:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      additionalProperties: false

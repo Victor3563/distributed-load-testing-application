@@ -79,6 +79,22 @@ go run ./cmd/controller
 - список прогонов: `GET /api/v1/controller/runs`
 - детали прогона: `GET /api/v1/controller/runs/{runId}`
 - результаты прогона: `GET /api/v1/controller/runs/{runId}/results`
+- старт прогона по выбранным нодам: `POST /api/v1/controller/runs/{runId}/start`
+- heartbeat ноды: `POST /api/v1/controller/nodes/{nodeId}/heartbeat`
+- callback статуса ноды: `POST /api/v1/controller/nodes/{nodeId}/status`
+
+Переменные окружения контроллера:
+- `CONTROLLER_API_KEY` - API key для входящих запросов в контроллер
+- `NODE_API_KEY` - API key, который контроллер использует для запросов к нодам
+- `CONTROLLER_KAFKA_BROKERS` - CSV-список Kafka brokers
+- `CONTROLLER_KAFKA_TOPIC` - Kafka topic для assignment-сообщений
+
+Полезные переменные окружения ноды:
+- `LOADNODE_CONTROLLER_URL` - base URL контроллера для heartbeat/status callback
+- `LOADNODE_CONTROLLER_API_KEY` - API key для запросов ноды в контроллер
+- `LOADNODE_API_KEY` - API key для входящих запросов в ноду
+- `LOADNODE_ADVERTISED_ADDR` - адрес ноды, который она публикует контроллеру
+- `LOADNODE_HEARTBEAT_INTERVAL` - интервал heartbeat, например `5s`
 
 Документация по схеме БД и ER-диаграмма:
 - `documentation/controller_database.md`
@@ -131,6 +147,7 @@ CLI понимает переменные окружения:
 
 Поддерживаются форматы вывода `text` и `json` через флаг `--output`.
 Команды чтения (`runs list/get/results`) работают только через controller API и не зависят от Kafka или прямого взаимодействия с load nodes.
+Команда `run` совместима с обоими режимами: только сохранение конфигурации и полный orchestration-сценарий с Kafka/load nodes.
 
 Пример YAML-конфигурации лежит в `documentation/controller_load_configuration.example.yaml`.
 

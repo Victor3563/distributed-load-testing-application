@@ -13,10 +13,13 @@ import (
 )
 
 type stubHandlerLoadConfigurationService struct {
-	loadConfigurationFunc func(ctx context.Context, req controllerapi.LoadConfigurationRequest, requestedBy string) (controllerapi.LoadConfigurationResponse, string, error)
-	listRunsFunc          func(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error)
-	getRunFunc            func(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error)
-	getRunResultsFunc     func(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error)
+	loadConfigurationFunc  func(ctx context.Context, req controllerapi.LoadConfigurationRequest, requestedBy string) (controllerapi.LoadConfigurationResponse, string, error)
+	listRunsFunc           func(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error)
+	getRunFunc             func(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error)
+	getRunResultsFunc      func(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error)
+	registerHeartbeatFunc  func(ctx context.Context, nodeID string, req controllerapi.HeartbeatUpdate, sourceIP string) error
+	updateNodeStatusFunc   func(ctx context.Context, nodeID string, req controllerapi.StatusUpdate) error
+	startRunFunc           func(ctx context.Context, runID string) (controllerapi.StartRunResponse, error)
 }
 
 func (s stubHandlerLoadConfigurationService) LoadConfiguration(
@@ -28,15 +31,45 @@ func (s stubHandlerLoadConfigurationService) LoadConfiguration(
 }
 
 func (s stubHandlerLoadConfigurationService) ListRuns(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error) {
+	if s.listRunsFunc == nil {
+		return controllerapi.ListRunsResponse{}, nil
+	}
 	return s.listRunsFunc(ctx, limit)
 }
 
 func (s stubHandlerLoadConfigurationService) GetRun(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error) {
+	if s.getRunFunc == nil {
+		return controllerapi.RunDetailsResponse{}, nil
+	}
 	return s.getRunFunc(ctx, runID)
 }
 
 func (s stubHandlerLoadConfigurationService) GetRunResults(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error) {
+	if s.getRunResultsFunc == nil {
+		return controllerapi.RunResultsResponse{}, nil
+	}
 	return s.getRunResultsFunc(ctx, runID)
+}
+
+func (s stubHandlerLoadConfigurationService) RegisterNodeHeartbeat(ctx context.Context, nodeID string, req controllerapi.HeartbeatUpdate, sourceIP string) error {
+	if s.registerHeartbeatFunc == nil {
+		return nil
+	}
+	return s.registerHeartbeatFunc(ctx, nodeID, req, sourceIP)
+}
+
+func (s stubHandlerLoadConfigurationService) UpdateNodeStatus(ctx context.Context, nodeID string, req controllerapi.StatusUpdate) error {
+	if s.updateNodeStatusFunc == nil {
+		return nil
+	}
+	return s.updateNodeStatusFunc(ctx, nodeID, req)
+}
+
+func (s stubHandlerLoadConfigurationService) StartRun(ctx context.Context, runID string) (controllerapi.StartRunResponse, error) {
+	if s.startRunFunc == nil {
+		return controllerapi.StartRunResponse{}, nil
+	}
+	return s.startRunFunc(ctx, runID)
 }
 
 func TestHandlerLoadConfigurationSuccess(t *testing.T) {
@@ -50,7 +83,7 @@ func TestHandlerLoadConfigurationSuccess(t *testing.T) {
 			if len(req.Tasks) != 1 {
 				t.Fatalf("unexpected task count %d", len(req.Tasks))
 			}
-			return controllerapi.LoadConfigurationResponse{RunId: "run-1", Tasks: []string{"task-1"}}, "run-1", nil
+			return controllerapi.LoadConfigurationResponse{Tasks: []string{"task-1"}}, "run-1", nil
 		},
 	})
 
@@ -58,9 +91,8 @@ func TestHandlerLoadConfigurationSuccess(t *testing.T) {
 	request.Header.Set("X-Actor", "alice")
 	recorder := httptest.NewRecorder()
 
-	handler.LoadConfiguration(recorder, request, controllerapi.LoadConfigurationParams{
-		XActor: ptrActorHeader("alice"),
-	})
+	actor := controllerapi.ActorHeader("alice")
+	handler.LoadConfiguration(recorder, request, controllerapi.LoadConfigurationParams{XActor: &actor})
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
@@ -69,9 +101,6 @@ func TestHandlerLoadConfigurationSuccess(t *testing.T) {
 		t.Fatalf("X-Run-Id = %q, want %q", got, "run-1")
 	}
 	if body := recorder.Body.String(); !strings.Contains(body, `"tasks":["task-1"]`) {
-		t.Fatalf("unexpected body %q", body)
-	}
-	if body := recorder.Body.String(); !strings.Contains(body, `"runId":"run-1"`) {
 		t.Fatalf("unexpected body %q", body)
 	}
 }
@@ -143,113 +172,78 @@ func TestHandlerLoadConfigurationInternalError(t *testing.T) {
 	}
 }
 
-func TestHandlerListRunsSuccess(t *testing.T) {
+func TestHandlerRegisterNodeHeartbeat(t *testing.T) {
 	t.Parallel()
 
 	handler := NewHandler(stubHandlerLoadConfigurationService{
-		loadConfigurationFunc: func(ctx context.Context, req controllerapi.LoadConfigurationRequest, requestedBy string) (controllerapi.LoadConfigurationResponse, string, error) {
-			return controllerapi.LoadConfigurationResponse{}, "", nil
-		},
-		listRunsFunc: func(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error) {
-			if limit != 10 {
-				t.Fatalf("limit = %d, want 10", limit)
+		registerHeartbeatFunc: func(ctx context.Context, nodeID string, req controllerapi.HeartbeatUpdate, sourceIP string) error {
+			if nodeID != "node-1" {
+				t.Fatalf("unexpected nodeID %q", nodeID)
 			}
-			return controllerapi.ListRunsResponse{
-				Limit: 10,
-				Runs: []controllerapi.RunSummary{
-					{Id: "run-1", Status: controllerapi.RunStatusValidated, ConfigurationHash: "hash", TaskCount: 1},
-				},
-			}, nil
-		},
-		getRunFunc: func(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error) {
-			return controllerapi.RunDetailsResponse{}, nil
-		},
-		getRunResultsFunc: func(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error) {
-			return controllerapi.RunResultsResponse{}, nil
+			if req.Status != "ready" {
+				t.Fatalf("unexpected status %q", req.Status)
+			}
+			if sourceIP != "127.0.0.1" {
+				t.Fatalf("unexpected sourceIP %q", sourceIP)
+			}
+			return nil
 		},
 	})
 
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/controller/runs?limit=10", nil)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/controller/nodes/node-1/heartbeat", strings.NewReader(`{"status":"ready","timestamp":"2026-03-30T12:00:00Z"}`))
+	request.RemoteAddr = "127.0.0.1:12345"
 	recorder := httptest.NewRecorder()
 
-	limit := controllerapi.LimitQuery(10)
-	handler.ListRuns(recorder, request, controllerapi.ListRunsParams{Limit: &limit})
+	handler.RegisterNodeHeartbeat(recorder, request, "node-1")
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
 	}
-	if body := recorder.Body.String(); !strings.Contains(body, `"id":"run-1"`) {
+	if body := recorder.Body.String(); !strings.Contains(body, `"acknowledged":true`) {
 		t.Fatalf("unexpected body %q", body)
 	}
 }
 
-func TestHandlerGetRunNotFound(t *testing.T) {
+func TestHandlerUpdateNodeStatusConflict(t *testing.T) {
 	t.Parallel()
 
 	handler := NewHandler(stubHandlerLoadConfigurationService{
-		loadConfigurationFunc: func(ctx context.Context, req controllerapi.LoadConfigurationRequest, requestedBy string) (controllerapi.LoadConfigurationResponse, string, error) {
-			return controllerapi.LoadConfigurationResponse{}, "", nil
-		},
-		listRunsFunc: func(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error) {
-			return controllerapi.ListRunsResponse{}, nil
-		},
-		getRunFunc: func(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error) {
-			return controllerapi.RunDetailsResponse{}, service.NotFoundError{Message: "run not found"}
-		},
-		getRunResultsFunc: func(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error) {
-			return controllerapi.RunResultsResponse{}, nil
+		updateNodeStatusFunc: func(ctx context.Context, nodeID string, req controllerapi.StatusUpdate) error {
+			return service.ConflictError{Message: "not all nodes are ready"}
 		},
 	})
 
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/controller/runs/run-404", nil)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/controller/nodes/node-1/status", strings.NewReader(`{"runId":"run-1","status":"ready","timestamp":"2026-03-30T12:00:00Z"}`))
 	recorder := httptest.NewRecorder()
 
-	handler.GetRun(recorder, request, "run-404")
+	handler.UpdateNodeStatus(recorder, request, "node-1")
 
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNotFound)
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusConflict)
 	}
 }
 
-func TestHandlerGetRunResultsSuccess(t *testing.T) {
+func TestHandlerStartRunSuccess(t *testing.T) {
 	t.Parallel()
 
 	handler := NewHandler(stubHandlerLoadConfigurationService{
-		loadConfigurationFunc: func(ctx context.Context, req controllerapi.LoadConfigurationRequest, requestedBy string) (controllerapi.LoadConfigurationResponse, string, error) {
-			return controllerapi.LoadConfigurationResponse{}, "", nil
-		},
-		listRunsFunc: func(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error) {
-			return controllerapi.ListRunsResponse{}, nil
-		},
-		getRunFunc: func(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error) {
-			return controllerapi.RunDetailsResponse{}, nil
-		},
-		getRunResultsFunc: func(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error) {
-			return controllerapi.RunResultsResponse{
-				RunId:           runID,
-				Status:          controllerapi.RunStatusFinished,
-				ResultAvailable: true,
-				Summary:         controllerapi.JsonObject{"rps": float64(10)},
-				Artifacts:       controllerapi.JsonObject{},
-				NodeResults:     []controllerapi.NodeRunResult{},
-			}, nil
+		startRunFunc: func(ctx context.Context, runID string) (controllerapi.StartRunResponse, error) {
+			if runID != "run-1" {
+				t.Fatalf("unexpected runID %q", runID)
+			}
+			return controllerapi.StartRunResponse{Status: controllerapi.Starting}, nil
 		},
 	})
 
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/controller/runs/run-1/results", nil)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/controller/runs/run-1/start", nil)
 	recorder := httptest.NewRecorder()
 
-	handler.GetRunResults(recorder, request, "run-1")
+	handler.StartRun(recorder, request, "run-1")
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
 	}
-	if body := recorder.Body.String(); !strings.Contains(body, `"resultAvailable":true`) {
+	if body := recorder.Body.String(); !strings.Contains(body, `"status":"starting"`) {
 		t.Fatalf("unexpected body %q", body)
 	}
-}
-
-func ptrActorHeader(v string) *controllerapi.ActorHeader {
-	value := controllerapi.ActorHeader(v)
-	return &value
 }

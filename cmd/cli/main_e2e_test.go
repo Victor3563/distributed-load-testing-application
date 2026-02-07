@@ -179,6 +179,9 @@ type e2eServiceStub struct {
 	listRunsFunc          func(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error)
 	getRunFunc            func(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error)
 	getRunResultsFunc     func(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error)
+	registerHeartbeatFunc func(ctx context.Context, nodeID string, req controllerapi.HeartbeatUpdate, sourceIP string) error
+	updateNodeStatusFunc  func(ctx context.Context, nodeID string, req controllerapi.StatusUpdate) error
+	startRunFunc          func(ctx context.Context, runID string) (controllerapi.StartRunResponse, error)
 }
 
 func (s e2eServiceStub) LoadConfiguration(ctx context.Context, req controllerapi.LoadConfigurationRequest, requestedBy string) (controllerapi.LoadConfigurationResponse, string, error) {
@@ -195,6 +198,27 @@ func (s e2eServiceStub) GetRun(ctx context.Context, runID string) (controllerapi
 
 func (s e2eServiceStub) GetRunResults(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error) {
 	return s.getRunResultsFunc(ctx, runID)
+}
+
+func (s e2eServiceStub) RegisterNodeHeartbeat(ctx context.Context, nodeID string, req controllerapi.HeartbeatUpdate, sourceIP string) error {
+	if s.registerHeartbeatFunc == nil {
+		return nil
+	}
+	return s.registerHeartbeatFunc(ctx, nodeID, req, sourceIP)
+}
+
+func (s e2eServiceStub) UpdateNodeStatus(ctx context.Context, nodeID string, req controllerapi.StatusUpdate) error {
+	if s.updateNodeStatusFunc == nil {
+		return nil
+	}
+	return s.updateNodeStatusFunc(ctx, nodeID, req)
+}
+
+func (s e2eServiceStub) StartRun(ctx context.Context, runID string) (controllerapi.StartRunResponse, error) {
+	if s.startRunFunc == nil {
+		return controllerapi.StartRunResponse{}, nil
+	}
+	return s.startRunFunc(ctx, runID)
 }
 
 func writeTempYAMLConfig(t *testing.T) string {

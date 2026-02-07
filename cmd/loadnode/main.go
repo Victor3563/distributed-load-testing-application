@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/FoggGhostt/distributed-load-testing-application/internal/loadnode"
 )
@@ -35,8 +36,11 @@ func main() {
 	gen := loadnode.NewGenerator(loadnode.GeneratorConfig{Concurrency: cfg.Concurrency})
 
 	var notifier loadnode.StatusNotifier
+	var heartbeatNotifier loadnode.HeartbeatNotifier
 	if cfg.ControllerURL != "" {
-		notifier = loadnode.NewHTTPStatusNotifier(cfg.ControllerURL)
+		controllerClient := loadnode.NewHTTPControllerClient(cfg.ControllerURL, cfg.ControllerAPIKey)
+		notifier = controllerClient
+		heartbeatNotifier = controllerClient
 	}
 
 	node := loadnode.NewNode(loadnode.NodeConfig{
@@ -58,7 +62,19 @@ func main() {
 		log.Fatal(err)
 	}
 
-	server := loadnode.NewServer(node, cfg.ListenAddr)
+	server := loadnode.NewServer(node, cfg.ListenAddr, cfg.NodeAPIKey)
+
+	if heartbeatNotifier != nil {
+		go loadnode.StartHeartbeatLoop(
+			ctx,
+			cfg.NodeID,
+			cfg.DisplayName,
+			cfg.AdvertisedAddr,
+			sm,
+			heartbeatNotifier,
+			cfg.HeartbeatInterval,
+		)
+	}
 
 	go func() {
 		log.Printf("HTTP server listening on %s", cfg.ListenAddr)
@@ -76,23 +92,32 @@ func main() {
 }
 
 type runtimeConfig struct {
-	NodeID        string
-	Brokers       []string
-	Topic         string
-	GroupID       string
-	ListenAddr    string
-	ControllerURL string
-	Concurrency   int
+	NodeID            string
+	DisplayName       string
+	Brokers           []string
+	Topic             string
+	GroupID           string
+	ListenAddr        string
+	AdvertisedAddr    string
+	ControllerURL     string
+	ControllerAPIKey  string
+	NodeAPIKey        string
+	Concurrency       int
+	HeartbeatInterval time.Duration
 }
 
 func loadFromEnv() (runtimeConfig, error) {
 	cfg := runtimeConfig{
-		NodeID:        strings.TrimSpace(os.Getenv("LOADNODE_NODE_ID")),
-		Brokers:       splitCSV(os.Getenv("LOADNODE_KAFKA_BROKERS")),
-		Topic:         strings.TrimSpace(os.Getenv("LOADNODE_KAFKA_TOPIC")),
-		GroupID:       strings.TrimSpace(os.Getenv("LOADNODE_KAFKA_GROUP_ID")),
-		ListenAddr:    strings.TrimSpace(os.Getenv("LOADNODE_LISTEN_ADDR")),
-		ControllerURL: strings.TrimSpace(os.Getenv("LOADNODE_CONTROLLER_URL")),
+		NodeID:           strings.TrimSpace(os.Getenv("LOADNODE_NODE_ID")),
+		DisplayName:      strings.TrimSpace(os.Getenv("LOADNODE_DISPLAY_NAME")),
+		Brokers:          splitCSV(os.Getenv("LOADNODE_KAFKA_BROKERS")),
+		Topic:            strings.TrimSpace(os.Getenv("LOADNODE_KAFKA_TOPIC")),
+		GroupID:          strings.TrimSpace(os.Getenv("LOADNODE_KAFKA_GROUP_ID")),
+		ListenAddr:       strings.TrimSpace(os.Getenv("LOADNODE_LISTEN_ADDR")),
+		AdvertisedAddr:   strings.TrimSpace(os.Getenv("LOADNODE_ADVERTISED_ADDR")),
+		ControllerURL:    strings.TrimSpace(os.Getenv("LOADNODE_CONTROLLER_URL")),
+		ControllerAPIKey: strings.TrimSpace(os.Getenv("LOADNODE_CONTROLLER_API_KEY")),
+		NodeAPIKey:       strings.TrimSpace(os.Getenv("LOADNODE_API_KEY")),
 	}
 
 	if s := os.Getenv("LOADNODE_CONCURRENCY"); s != "" {
@@ -100,9 +125,17 @@ func loadFromEnv() (runtimeConfig, error) {
 			cfg.Concurrency = v
 		}
 	}
+	if s := os.Getenv("LOADNODE_HEARTBEAT_INTERVAL"); s != "" {
+		if v, err := time.ParseDuration(strings.TrimSpace(s)); err == nil && v > 0 {
+			cfg.HeartbeatInterval = v
+		}
+	}
 
 	if cfg.NodeID == "" {
 		cfg.NodeID = "loadnode-1"
+	}
+	if cfg.DisplayName == "" {
+		cfg.DisplayName = cfg.NodeID
 	}
 	if cfg.Topic == "" {
 		cfg.Topic = "loadnode.assignments"
@@ -116,8 +149,18 @@ func loadFromEnv() (runtimeConfig, error) {
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = ":8081"
 	}
+	if cfg.AdvertisedAddr == "" {
+		if strings.HasPrefix(cfg.ListenAddr, ":") {
+			cfg.AdvertisedAddr = "127.0.0.1" + cfg.ListenAddr
+		} else {
+			cfg.AdvertisedAddr = cfg.ListenAddr
+		}
+	}
 	if cfg.Concurrency == 0 {
 		cfg.Concurrency = 64
+	}
+	if cfg.HeartbeatInterval == 0 {
+		cfg.HeartbeatInterval = 5 * time.Second
 	}
 
 	return cfg, nil
