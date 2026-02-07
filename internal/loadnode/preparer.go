@@ -34,7 +34,7 @@ func BuildPreparedPlan(assignment Assignment) (*PreparedPlan, error) {
 	var methods []*PreparedMethod
 	for _, task := range assignment.Configuration.Tasks {
 		for _, method := range task.Methods {
-			pm, err := prepareMethod(task.URL, method)
+			pm, err := prepareMethod(task.Name, task.URL, method)
 			if err != nil {
 				return nil, fmt.Errorf("task %q method %s: %w", task.Name, method.Method, err)
 			}
@@ -44,7 +44,7 @@ func BuildPreparedPlan(assignment Assignment) (*PreparedPlan, error) {
 	return &PreparedPlan{RunID: assignment.RunID, Methods: methods}, nil
 }
 
-func prepareMethod(baseURL string, method Method) (*PreparedMethod, error) {
+func prepareMethod(taskName, baseURL string, method Method) (*PreparedMethod, error) {
 	parsedURL := baseURL
 	staticParams := url.Values{}
 	var dynQuery []DynamicField
@@ -108,6 +108,7 @@ func prepareMethod(baseURL string, method Method) (*PreparedMethod, error) {
 	}
 
 	return &PreparedMethod{
+		TaskName:      taskName,
 		HTTPMethod:    method.Method,
 		URL:           parsedURL,
 		LoadProfile:   method.LoadProfile,

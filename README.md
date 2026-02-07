@@ -37,6 +37,23 @@ HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose -f deploy/compose/docker-comp
 - Collector gRPC (host): `localhost:50052`
 - Если не передать `HOST_UID` / `HOST_GID`, compose использует `1000:1000` по умолчанию для записи в `data/reports`
 
+Для скрейпа `load node`-метрик Prometheus читает цели из `deploy/prometheus/file_sd/loadnodes.yml`.
+Пример записи:
+
+```yaml
+- targets:
+    - "loadnode-1:8081"
+    - "loadnode-2:8081"
+  labels:
+    service: loadnode
+```
+
+После изменения файла можно перезагрузить конфиг Prometheus:
+
+```bash
+curl -X POST http://localhost:9091/-/reload
+```
+
 ## PostgreSQL контроллера
 
 Схема контроллера вынесена в SQL-миграции:

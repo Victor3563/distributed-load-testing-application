@@ -29,6 +29,7 @@ type DynamicField struct {
 // PreparedMethod holds everything needed to build an HTTP request for a
 // single task×method combination as fast as possible during load generation.
 type PreparedMethod struct {
+	TaskName    string
 	HTTPMethod  string
 	URL         string // base URL with static query params already appended
 	LoadProfile LoadProfile

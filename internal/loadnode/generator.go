@@ -33,6 +33,8 @@ type Generator struct {
 	totalRequests atomic.Int64
 	totalErrors   atomic.Int64
 	statusCodes   sync.Map // int -> *atomic.Int64
+	nodeID        string
+	prometheus    *PrometheusMetrics
 }
 
 func NewGenerator(cfg GeneratorConfig) *Generator {
@@ -40,7 +42,18 @@ func NewGenerator(cfg GeneratorConfig) *Generator {
 	if c <= 0 {
 		c = 64
 	}
-	return &Generator{concurrency: c}
+	return &Generator{
+		concurrency: c,
+		prometheus:  NewPrometheusMetrics(),
+	}
+}
+
+func (g *Generator) SetNodeID(nodeID string) {
+	g.nodeID = nodeID
+}
+
+func (g *Generator) PrometheusMetrics() *PrometheusMetrics {
+	return g.prometheus
 }
 
 func (g *Generator) Metrics() Metrics {
@@ -71,7 +84,7 @@ func (g *Generator) Run(ctx context.Context, plan *PreparedPlan) error {
 		wg.Add(1)
 		go func(method *PreparedMethod) {
 			defer wg.Done()
-			if err := g.runMethod(ctx, method); err != nil {
+			if err := g.runMethod(ctx, plan.RunID, method); err != nil {
 				errs <- err
 			}
 		}(m)
@@ -88,7 +101,7 @@ func (g *Generator) Run(ctx context.Context, plan *PreparedPlan) error {
 	return nil
 }
 
-func (g *Generator) runMethod(ctx context.Context, method *PreparedMethod) error {
+func (g *Generator) runMethod(ctx context.Context, runID string, method *PreparedMethod) error {
 	rc, err := NewRateController(method.LoadProfile)
 	if err != nil {
 		return err
@@ -109,7 +122,7 @@ func (g *Generator) runMethod(ctx context.Context, method *PreparedMethod) error
 		go func() {
 			defer workerWg.Done()
 			for range tickets {
-				g.sendRequest(ctx, client, method)
+				g.sendRequest(ctx, client, runID, method)
 			}
 		}()
 	}
@@ -181,16 +194,19 @@ func (g *Generator) runMethod(ctx context.Context, method *PreparedMethod) error
 	return nil
 }
 
-func (g *Generator) sendRequest(ctx context.Context, client *http.Client, method *PreparedMethod) {
+func (g *Generator) sendRequest(ctx context.Context, client *http.Client, runID string, method *PreparedMethod) {
 	req, err := method.BuildRequest(ctx)
 	if err != nil {
 		g.totalErrors.Add(1)
+		g.prometheus.ObserveError(runID, g.nodeID, method.TaskName, method.HTTPMethod, method.URL, "build_error")
 		return
 	}
 
+	startedAt := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
 		g.totalErrors.Add(1)
+		g.prometheus.ObserveError(runID, g.nodeID, method.TaskName, method.HTTPMethod, method.URL, "transport_error")
 		return
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
@@ -198,6 +214,15 @@ func (g *Generator) sendRequest(ctx context.Context, client *http.Client, method
 
 	g.totalRequests.Add(1)
 	g.incrStatus(resp.StatusCode)
+	g.prometheus.ObserveResponse(
+		runID,
+		g.nodeID,
+		method.TaskName,
+		method.HTTPMethod,
+		method.URL,
+		resp.StatusCode,
+		time.Since(startedAt),
+	)
 }
 
 func (g *Generator) incrStatus(code int) {

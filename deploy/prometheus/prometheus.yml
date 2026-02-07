@@ -14,3 +14,9 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["collector:9090"]
+
+  - job_name: "loadnodes"
+    metrics_path: /metrics
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/file_sd/loadnodes.yml

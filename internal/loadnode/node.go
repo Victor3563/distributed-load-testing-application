@@ -32,18 +32,25 @@ type NodeConfig struct {
 }
 
 func NewNode(cfg NodeConfig) *Node {
-	return &Node{
+	node := &Node{
 		nodeID:       cfg.NodeID,
 		baseCtx:      cfg.BaseCtx,
 		stateMachine: cfg.StateMachine,
 		generator:    cfg.Generator,
 		notifier:     cfg.Notifier,
 	}
+
+	if node.generator != nil {
+		node.generator.SetNodeID(cfg.NodeID)
+	}
+
+	return node
 }
 
-func (n *Node) ID() string                    { return n.nodeID }
-func (n *Node) StateMachine() *StateMachine    { return n.stateMachine }
-func (n *Node) GeneratorMetrics() Metrics      { return n.generator.Metrics() }
+func (n *Node) ID() string                            { return n.nodeID }
+func (n *Node) StateMachine() *StateMachine           { return n.stateMachine }
+func (n *Node) GeneratorMetrics() Metrics             { return n.generator.Metrics() }
+func (n *Node) PrometheusMetrics() *PrometheusMetrics { return n.generator.PrometheusMetrics() }
 
 func (n *Node) SetPreparedPlan(plan *PreparedPlan) {
 	n.mu.Lock()

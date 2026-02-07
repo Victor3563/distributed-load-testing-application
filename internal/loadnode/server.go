@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // Server exposes the load-node HTTP API used by the controller
@@ -27,9 +29,13 @@ func NewServer(node *Node, addr, apiKey string) *Server {
 	mux.HandleFunc("GET /api/v1/node/status", s.handleStatus)
 	mux.HandleFunc("GET /api/v1/node/metrics", s.handleMetrics)
 
+	rootMux := http.NewServeMux()
+	rootMux.Handle("/metrics", promhttp.HandlerFor(node.PrometheusMetrics().Registry(), promhttp.HandlerOpts{}))
+	rootMux.Handle("/", s.withAPIKey(mux))
+
 	s.httpServer = &http.Server{
 		Addr:    addr,
-		Handler: s.withAPIKey(mux),
+		Handler: rootMux,
 	}
 	return s
 }
