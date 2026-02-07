@@ -13,6 +13,9 @@ import (
 
 type stubLoadConfigurationStore struct {
 	createRunFunc            func(ctx context.Context, input postgres.CreateRunInput) (postgres.CreateRunResult, error)
+	listRunsFunc             func(ctx context.Context, options postgres.ListRunsOptions) ([]postgres.RunSummary, error)
+	getRunDetailsFunc        func(ctx context.Context, runID string) (postgres.RunDetails, error)
+	getRunResultsFunc        func(ctx context.Context, runID string) (postgres.RunResults, error)
 	getRunStateFunc          func(ctx context.Context, runID string) (postgres.RunOrchestrationState, error)
 	updateRunLifecycleFunc   func(ctx context.Context, input postgres.UpdateRunLifecycleInput) error
 	listNodesFunc            func(ctx context.Context, options postgres.ListNodesOptions) ([]postgres.NodeRecord, error)
@@ -24,6 +27,27 @@ type stubLoadConfigurationStore struct {
 
 func (s stubLoadConfigurationStore) CreateRun(ctx context.Context, input postgres.CreateRunInput) (postgres.CreateRunResult, error) {
 	return s.createRunFunc(ctx, input)
+}
+
+func (s stubLoadConfigurationStore) ListRuns(ctx context.Context, options postgres.ListRunsOptions) ([]postgres.RunSummary, error) {
+	if s.listRunsFunc == nil {
+		return nil, nil
+	}
+	return s.listRunsFunc(ctx, options)
+}
+
+func (s stubLoadConfigurationStore) GetRunDetails(ctx context.Context, runID string) (postgres.RunDetails, error) {
+	if s.getRunDetailsFunc == nil {
+		return postgres.RunDetails{}, nil
+	}
+	return s.getRunDetailsFunc(ctx, runID)
+}
+
+func (s stubLoadConfigurationStore) GetRunResults(ctx context.Context, runID string) (postgres.RunResults, error) {
+	if s.getRunResultsFunc == nil {
+		return postgres.RunResults{}, nil
+	}
+	return s.getRunResultsFunc(ctx, runID)
 }
 
 func (s stubLoadConfigurationStore) GetRunOrchestrationState(ctx context.Context, runID string) (postgres.RunOrchestrationState, error) {

@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
-  title: Controller Load Configurations API
+  title: Controller User API
   version: 1.0.0
-  description: REST API for controller load configurations.
+  description: REST API for user-facing controller operations.
 servers:
   - url: http://localhost:8080
 security:
@@ -12,9 +12,11 @@ paths:
   /api/v1/controller/load-configuration:
     post:
       tags:
-        - Load configuration
+        - Runs
       operationId: loadConfiguration
-      summary: Load configuration
+      summary: Create a new run from the provided load configuration
+      parameters:
+        - $ref: '#/components/parameters/ActorHeader'
       requestBody:
         required: true
         content:
@@ -23,7 +25,12 @@ paths:
               $ref: '#/components/schemas/LoadConfigurationRequest'
       responses:
         '200':
-          description: Configuration loaded
+          description: Configuration loaded and persisted as a run
+          headers:
+            X-Run-Id:
+              description: Legacy compatibility header with the created run identifier.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -33,6 +40,143 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/controller/runs:
+    get:
+      tags:
+        - Runs
+      operationId: listRuns
+      summary: List recent runs
+      parameters:
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Recent runs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListRunsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/controller/runs/{runId}:
+    get:
+      tags:
+        - Runs
+      operationId: getRun
+      summary: Get run details
+      parameters:
+        - $ref: '#/components/parameters/RunIdPath'
+      responses:
+        '200':
+          description: Run details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunDetailsResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/controller/runs/{runId}/results:
+    get:
+      tags:
+        - Runs
+      operationId: getRunResults
+      summary: Get run results if available
+      parameters:
+        - $ref: '#/components/parameters/RunIdPath'
+      responses:
+        '200':
+          description: Run results or a marker that results are not available yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResultsResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/controller/runs/{runId}/start:
+    post:
+      tags:
+        - Runs
+      operationId: startRun
+      summary: Start a prepared run on selected load nodes
+      parameters:
+        - $ref: '#/components/parameters/RunIdPath'
+      responses:
+        '200':
+          description: Run start command accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartRunResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/controller/nodes/{nodeId}/heartbeat:
+    post:
+      tags:
+        - Nodes
+      operationId: registerNodeHeartbeat
+      summary: Register or refresh node heartbeat
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeartbeatUpdate'
+      responses:
+        '200':
+          description: Heartbeat acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/controller/nodes/{nodeId}/status:
+    post:
+      tags:
+        - Nodes
+      operationId: updateNodeStatus
+      summary: Report a state transition from a load node
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusUpdate'
+      responses:
+        '200':
+          description: Status acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
 components:
   securitySchemes:
@@ -40,9 +184,53 @@ components:
       type: apiKey
       in: header
       name: X-API-Key
+  parameters:
+    ActorHeader:
+      name: X-Actor
+      in: header
+      required: false
+      schema:
+        type: string
+      description: Optional actor name recorded as the initiator of the run.
+    LimitQuery:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+      description: Maximum number of recent runs to return.
+    RunIdPath:
+      name: runId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Run identifier.
+    NodeIdPath:
+      name: nodeId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Unique identifier of the load node.
   responses:
     BadRequest:
       description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Request conflicts with current run state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found
       content:
         application/json:
           schema:
@@ -53,7 +241,6 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
-  
   schemas:
     LoadConfigurationRequest:
       type: object
@@ -69,13 +256,295 @@ components:
     LoadConfigurationResponse:
       type: object
       required:
+        - runId
         - tasks
       properties:
+        runId:
+          type: string
+          description: Created run identifier.
         tasks:
           type: array
           items:
             type: string
             description: Task id
+      additionalProperties: false
+
+    ListRunsResponse:
+      type: object
+      required:
+        - runs
+        - limit
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunSummary'
+        limit:
+          type: integer
+      additionalProperties: false
+
+    RunSummary:
+      type: object
+      required:
+        - id
+        - status
+        - configurationHash
+        - taskCount
+        - createdAt
+      properties:
+        id:
+          type: string
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        configurationHash:
+          type: string
+        taskCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    StartRunResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - starting
+            - running
+      additionalProperties: false
+
+    RunDetailsResponse:
+      type: object
+      required:
+        - id
+        - status
+        - configurationVersion
+        - taskCount
+        - expectedNodeCount
+        - selectedNodeCount
+        - configuration
+        - metadata
+        - resultSummary
+        - createdAt
+      properties:
+        id:
+          type: string
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        configurationVersion:
+          type: string
+        configurationHash:
+          type: string
+        scenarioVersion:
+          type: string
+        requestedBy:
+          type: string
+        readyTimeoutSeconds:
+          type: integer
+        taskCount:
+          type: integer
+        expectedNodeCount:
+          type: integer
+        selectedNodeCount:
+          type: integer
+        metadata:
+          $ref: '#/components/schemas/JsonObject'
+        resultSummary:
+          $ref: '#/components/schemas/JsonObject'
+        configuration:
+          $ref: '#/components/schemas/LoadConfigurationRequest'
+        createdAt:
+          type: string
+          format: date-time
+        scheduledAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        cancelledAt:
+          type: string
+          format: date-time
+        startCommandSentAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    RunResultsResponse:
+      type: object
+      required:
+        - runId
+        - status
+        - resultAvailable
+        - summary
+        - artifacts
+        - nodeResults
+      properties:
+        runId:
+          type: string
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        resultAvailable:
+          type: boolean
+        finalStatus:
+          $ref: '#/components/schemas/RunStatus'
+        totalRequests:
+          type: integer
+          format: int64
+        successfulRequests:
+          type: integer
+          format: int64
+        failedRequests:
+          type: integer
+          format: int64
+        summary:
+          $ref: '#/components/schemas/JsonObject'
+        artifacts:
+          $ref: '#/components/schemas/JsonObject'
+        completedAt:
+          type: string
+          format: date-time
+        nodeResults:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeRunResult'
+      additionalProperties: false
+
+    NodeRunResult:
+      type: object
+      required:
+        - nodeKey
+        - finalState
+        - summary
+        - artifacts
+      properties:
+        nodeKey:
+          type: string
+        displayName:
+          type: string
+        advertisedAddr:
+          type: string
+        finalState:
+          $ref: '#/components/schemas/NodeState'
+        totalRequests:
+          type: integer
+          format: int64
+        successfulRequests:
+          type: integer
+          format: int64
+        failedRequests:
+          type: integer
+          format: int64
+        summary:
+          $ref: '#/components/schemas/JsonObject'
+        artifacts:
+          $ref: '#/components/schemas/JsonObject'
+        reportLocation:
+          type: string
+        completedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    HeartbeatUpdate:
+      type: object
+      required:
+        - status
+        - timestamp
+      properties:
+        displayName:
+          type: string
+        advertisedAddr:
+          type: string
+        status:
+          type: string
+        runId:
+          type: string
+        lastError:
+          type: string
+        metadata:
+          $ref: '#/components/schemas/JsonObject'
+        payload:
+          $ref: '#/components/schemas/JsonObject'
+        timestamp:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    StatusUpdate:
+      type: object
+      required:
+        - runId
+        - status
+        - timestamp
+      properties:
+        runId:
+          type: string
+        status:
+          $ref: '#/components/schemas/NodeState'
+        assignmentVersion:
+          type: integer
+        attempt:
+          type: integer
+        error:
+          type: string
+        details:
+          $ref: '#/components/schemas/JsonObject'
+        timestamp:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    RunStatus:
+      type: string
+      enum:
+        - created
+        - validated
+        - queued
+        - waiting_for_nodes
+        - ready
+        - starting
+        - running
+        - finished
+        - failed
+        - cancelled
+
+    NodeState:
+      type: string
+      enum:
+        - created
+        - preparing
+        - ready
+        - running
+        - finished
+        - failed
+        - skipped
+        - timed_out
+
+    JsonObject:
+      type: object
+      additionalProperties: true
+
+    AckResponse:
+      type: object
+      required:
+        - acknowledged
+      properties:
+        acknowledged:
+          type: boolean
       additionalProperties: false
 
     Task:
@@ -305,3 +774,4 @@ components:
           type: string
         message:
           type: string
+      additionalProperties: false

@@ -14,6 +14,9 @@ import (
 
 type stubHandlerLoadConfigurationService struct {
 	loadConfigurationFunc  func(ctx context.Context, req controllerapi.LoadConfigurationRequest, requestedBy string) (controllerapi.LoadConfigurationResponse, string, error)
+	listRunsFunc           func(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error)
+	getRunFunc             func(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error)
+	getRunResultsFunc      func(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error)
 	registerHeartbeatFunc  func(ctx context.Context, nodeID string, req controllerapi.HeartbeatUpdate, sourceIP string) error
 	updateNodeStatusFunc   func(ctx context.Context, nodeID string, req controllerapi.StatusUpdate) error
 	startRunFunc           func(ctx context.Context, runID string) (controllerapi.StartRunResponse, error)
@@ -25,6 +28,27 @@ func (s stubHandlerLoadConfigurationService) LoadConfiguration(
 	requestedBy string,
 ) (controllerapi.LoadConfigurationResponse, string, error) {
 	return s.loadConfigurationFunc(ctx, req, requestedBy)
+}
+
+func (s stubHandlerLoadConfigurationService) ListRuns(ctx context.Context, limit int) (controllerapi.ListRunsResponse, error) {
+	if s.listRunsFunc == nil {
+		return controllerapi.ListRunsResponse{}, nil
+	}
+	return s.listRunsFunc(ctx, limit)
+}
+
+func (s stubHandlerLoadConfigurationService) GetRun(ctx context.Context, runID string) (controllerapi.RunDetailsResponse, error) {
+	if s.getRunFunc == nil {
+		return controllerapi.RunDetailsResponse{}, nil
+	}
+	return s.getRunFunc(ctx, runID)
+}
+
+func (s stubHandlerLoadConfigurationService) GetRunResults(ctx context.Context, runID string) (controllerapi.RunResultsResponse, error) {
+	if s.getRunResultsFunc == nil {
+		return controllerapi.RunResultsResponse{}, nil
+	}
+	return s.getRunResultsFunc(ctx, runID)
 }
 
 func (s stubHandlerLoadConfigurationService) RegisterNodeHeartbeat(ctx context.Context, nodeID string, req controllerapi.HeartbeatUpdate, sourceIP string) error {
@@ -67,7 +91,8 @@ func TestHandlerLoadConfigurationSuccess(t *testing.T) {
 	request.Header.Set("X-Actor", "alice")
 	recorder := httptest.NewRecorder()
 
-	handler.LoadConfiguration(recorder, request)
+	actor := controllerapi.ActorHeader("alice")
+	handler.LoadConfiguration(recorder, request, controllerapi.LoadConfigurationParams{XActor: &actor})
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
@@ -93,7 +118,7 @@ func TestHandlerLoadConfigurationInvalidJSON(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/controller/load-configuration", strings.NewReader(`{"tasks":`))
 	recorder := httptest.NewRecorder()
 
-	handler.LoadConfiguration(recorder, request)
+	handler.LoadConfiguration(recorder, request, controllerapi.LoadConfigurationParams{})
 
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
@@ -115,7 +140,7 @@ func TestHandlerLoadConfigurationValidationError(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/controller/load-configuration", strings.NewReader(`{"tasks":[]}`))
 	recorder := httptest.NewRecorder()
 
-	handler.LoadConfiguration(recorder, request)
+	handler.LoadConfiguration(recorder, request, controllerapi.LoadConfigurationParams{})
 
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
@@ -137,7 +162,7 @@ func TestHandlerLoadConfigurationInternalError(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/controller/load-configuration", strings.NewReader(`{"tasks":[]}`))
 	recorder := httptest.NewRecorder()
 
-	handler.LoadConfiguration(recorder, request)
+	handler.LoadConfiguration(recorder, request, controllerapi.LoadConfigurationParams{})
 
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
@@ -206,7 +231,7 @@ func TestHandlerStartRunSuccess(t *testing.T) {
 			if runID != "run-1" {
 				t.Fatalf("unexpected runID %q", runID)
 			}
-			return controllerapi.StartRunResponse{Status: controllerapi.StartRunResponseStatusStarting}, nil
+			return controllerapi.StartRunResponse{Status: controllerapi.Starting}, nil
 		},
 	})
 

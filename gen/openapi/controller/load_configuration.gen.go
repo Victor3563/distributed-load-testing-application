@@ -105,6 +105,48 @@ func (e NodeState) Valid() bool {
 	}
 }
 
+// Defines values for RunStatus.
+const (
+	RunStatusCancelled       RunStatus = "cancelled"
+	RunStatusCreated         RunStatus = "created"
+	RunStatusFailed          RunStatus = "failed"
+	RunStatusFinished        RunStatus = "finished"
+	RunStatusQueued          RunStatus = "queued"
+	RunStatusReady           RunStatus = "ready"
+	RunStatusRunning         RunStatus = "running"
+	RunStatusStarting        RunStatus = "starting"
+	RunStatusValidated       RunStatus = "validated"
+	RunStatusWaitingForNodes RunStatus = "waiting_for_nodes"
+)
+
+// Valid indicates whether the value is a known member of the RunStatus enum.
+func (e RunStatus) Valid() bool {
+	switch e {
+	case RunStatusCancelled:
+		return true
+	case RunStatusCreated:
+		return true
+	case RunStatusFailed:
+		return true
+	case RunStatusFinished:
+		return true
+	case RunStatusQueued:
+		return true
+	case RunStatusReady:
+		return true
+	case RunStatusRunning:
+		return true
+	case RunStatusStarting:
+		return true
+	case RunStatusValidated:
+		return true
+	case RunStatusWaitingForNodes:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SpikeLoadProfileProfileType.
 const (
 	Spike SpikeLoadProfileProfileType = "spike"
@@ -122,16 +164,16 @@ func (e SpikeLoadProfileProfileType) Valid() bool {
 
 // Defines values for StartRunResponseStatus.
 const (
-	StartRunResponseStatusRunning  StartRunResponseStatus = "running"
-	StartRunResponseStatusStarting StartRunResponseStatus = "starting"
+	Running  StartRunResponseStatus = "running"
+	Starting StartRunResponseStatus = "starting"
 )
 
 // Valid indicates whether the value is a known member of the StartRunResponseStatus enum.
 func (e StartRunResponseStatus) Valid() bool {
 	switch e {
-	case StartRunResponseStatusRunning:
+	case Running:
 		return true
-	case StartRunResponseStatusStarting:
+	case Starting:
 		return true
 	default:
 		return false
@@ -187,27 +229,40 @@ type Header struct {
 
 // HeartbeatUpdate defines model for HeartbeatUpdate.
 type HeartbeatUpdate struct {
-	AdvertisedAddr *string                 `json:"advertisedAddr,omitempty"`
-	DisplayName    *string                 `json:"displayName,omitempty"`
-	LastError      *string                 `json:"lastError,omitempty"`
-	Metadata       *map[string]interface{} `json:"metadata,omitempty"`
-	Payload        *map[string]interface{} `json:"payload,omitempty"`
-	RunId          *string                 `json:"runId,omitempty"`
-	Status         string                  `json:"status"`
-	Timestamp      time.Time               `json:"timestamp"`
+	AdvertisedAddr *string     `json:"advertisedAddr,omitempty"`
+	DisplayName    *string     `json:"displayName,omitempty"`
+	LastError      *string     `json:"lastError,omitempty"`
+	Metadata       *JsonObject `json:"metadata,omitempty"`
+	Payload        *JsonObject `json:"payload,omitempty"`
+	RunId          *string     `json:"runId,omitempty"`
+	Status         string      `json:"status"`
+	Timestamp      time.Time   `json:"timestamp"`
 }
 
-// LinearRampLoadProfile defines model for LinearRampLoadProfile.
+// JsonObject defines model for JsonObject.
+type JsonObject map[string]interface{}
+
+// LinearRampLoadProfile Линейный рост — RPS плавно растёт (или падает) от `startRps` до `endRps` за `rampDurationSeconds`.
 type LinearRampLoadProfile struct {
-	EndRps              float32                          `json:"endRps"`
+	EndRps float32 `json:"endRps"`
+
+	// HoldDurationSeconds Опционально: удержание на `endRps` после завершения роста (секунды).
 	HoldDurationSeconds *float32                         `json:"holdDurationSeconds,omitempty"`
 	ProfileType         LinearRampLoadProfileProfileType `json:"profileType"`
-	RampDurationSeconds float32                          `json:"rampDurationSeconds"`
-	StartRps            float32                          `json:"startRps"`
+
+	// RampDurationSeconds Длительность линейного изменения RPS (секунды).
+	RampDurationSeconds float32 `json:"rampDurationSeconds"`
+	StartRps            float32 `json:"startRps"`
 }
 
 // LinearRampLoadProfileProfileType defines model for LinearRampLoadProfile.ProfileType.
 type LinearRampLoadProfileProfileType string
+
+// ListRunsResponse defines model for ListRunsResponse.
+type ListRunsResponse struct {
+	Limit int          `json:"limit"`
+	Runs  []RunSummary `json:"runs"`
+}
 
 // LoadConfigurationRequest defines model for LoadConfigurationRequest.
 type LoadConfigurationRequest struct {
@@ -216,6 +271,8 @@ type LoadConfigurationRequest struct {
 
 // LoadConfigurationResponse defines model for LoadConfigurationResponse.
 type LoadConfigurationResponse struct {
+	// RunId Created run identifier.
+	RunId string   `json:"runId"`
 	Tasks []string `json:"tasks"`
 }
 
@@ -241,6 +298,21 @@ type Method struct {
 // MethodMethod defines model for Method.Method.
 type MethodMethod string
 
+// NodeRunResult defines model for NodeRunResult.
+type NodeRunResult struct {
+	AdvertisedAddr     *string    `json:"advertisedAddr,omitempty"`
+	Artifacts          JsonObject `json:"artifacts"`
+	CompletedAt        *time.Time `json:"completedAt,omitempty"`
+	DisplayName        *string    `json:"displayName,omitempty"`
+	FailedRequests     *int64     `json:"failedRequests,omitempty"`
+	FinalState         NodeState  `json:"finalState"`
+	NodeKey            string     `json:"nodeKey"`
+	ReportLocation     *string    `json:"reportLocation,omitempty"`
+	SuccessfulRequests *int64     `json:"successfulRequests,omitempty"`
+	Summary            JsonObject `json:"summary"`
+	TotalRequests      *int64     `json:"totalRequests,omitempty"`
+}
+
 // NodeState defines model for NodeState.
 type NodeState string
 
@@ -253,14 +325,70 @@ type QueryParameter struct {
 	Value string `json:"value"`
 }
 
-// SpikeLoadProfile defines model for SpikeLoadProfile.
+// RunDetailsResponse defines model for RunDetailsResponse.
+type RunDetailsResponse struct {
+	CancelledAt          *time.Time               `json:"cancelledAt,omitempty"`
+	Configuration        LoadConfigurationRequest `json:"configuration"`
+	ConfigurationHash    *string                  `json:"configurationHash,omitempty"`
+	ConfigurationVersion string                   `json:"configurationVersion"`
+	CreatedAt            time.Time                `json:"createdAt"`
+	ExpectedNodeCount    int                      `json:"expectedNodeCount"`
+	FinishedAt           *time.Time               `json:"finishedAt,omitempty"`
+	Id                   string                   `json:"id"`
+	Metadata             JsonObject               `json:"metadata"`
+	ReadyTimeoutSeconds  *int                     `json:"readyTimeoutSeconds,omitempty"`
+	RequestedBy          *string                  `json:"requestedBy,omitempty"`
+	ResultSummary        JsonObject               `json:"resultSummary"`
+	ScenarioVersion      *string                  `json:"scenarioVersion,omitempty"`
+	ScheduledAt          *time.Time               `json:"scheduledAt,omitempty"`
+	SelectedNodeCount    int                      `json:"selectedNodeCount"`
+	StartCommandSentAt   *time.Time               `json:"startCommandSentAt,omitempty"`
+	StartedAt            *time.Time               `json:"startedAt,omitempty"`
+	Status               RunStatus                `json:"status"`
+	TaskCount            int                      `json:"taskCount"`
+}
+
+// RunResultsResponse defines model for RunResultsResponse.
+type RunResultsResponse struct {
+	Artifacts          JsonObject      `json:"artifacts"`
+	CompletedAt        *time.Time      `json:"completedAt,omitempty"`
+	FailedRequests     *int64          `json:"failedRequests,omitempty"`
+	FinalStatus        *RunStatus      `json:"finalStatus,omitempty"`
+	NodeResults        []NodeRunResult `json:"nodeResults"`
+	ResultAvailable    bool            `json:"resultAvailable"`
+	RunId              string          `json:"runId"`
+	Status             RunStatus       `json:"status"`
+	SuccessfulRequests *int64          `json:"successfulRequests,omitempty"`
+	Summary            JsonObject      `json:"summary"`
+	TotalRequests      *int64          `json:"totalRequests,omitempty"`
+}
+
+// RunStatus defines model for RunStatus.
+type RunStatus string
+
+// RunSummary defines model for RunSummary.
+type RunSummary struct {
+	ConfigurationHash string     `json:"configurationHash"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	FinishedAt        *time.Time `json:"finishedAt,omitempty"`
+	Id                string     `json:"id"`
+	StartedAt         *time.Time `json:"startedAt,omitempty"`
+	Status            RunStatus  `json:"status"`
+	TaskCount         int        `json:"taskCount"`
+}
+
+// SpikeLoadProfile Кратковременный всплеск — базовый RPS, затем пик `spikeRps` на `spikeDurationSeconds`, затем возврат к базовому уровню в течение `cooldownDurationSeconds` (или аналогичная семантика на стороне контроллера).
 type SpikeLoadProfile struct {
-	BaseRps                 float32                     `json:"baseRps"`
-	CooldownDurationSeconds float32                     `json:"cooldownDurationSeconds"`
-	DurationSeconds         *float32                    `json:"durationSeconds,omitempty"`
-	ProfileType             SpikeLoadProfileProfileType `json:"profileType"`
-	SpikeDurationSeconds    float32                     `json:"spikeDurationSeconds"`
-	SpikeRps                float32                     `json:"spikeRps"`
+	BaseRps float32 `json:"baseRps"`
+
+	// CooldownDurationSeconds Время снижения/восстановления после пика (секунды).
+	CooldownDurationSeconds float32 `json:"cooldownDurationSeconds"`
+
+	// DurationSeconds How long this spike phase lasts (seconds).
+	DurationSeconds      *float32                    `json:"durationSeconds,omitempty"`
+	ProfileType          SpikeLoadProfileProfileType `json:"profileType"`
+	SpikeDurationSeconds float32                     `json:"spikeDurationSeconds"`
+	SpikeRps             float32                     `json:"spikeRps"`
 }
 
 // SpikeLoadProfileProfileType defines model for SpikeLoadProfile.ProfileType.
@@ -276,24 +404,29 @@ type StartRunResponseStatus string
 
 // StatusUpdate defines model for StatusUpdate.
 type StatusUpdate struct {
-	AssignmentVersion *int                    `json:"assignmentVersion,omitempty"`
-	Attempt           *int                    `json:"attempt,omitempty"`
-	Details           *map[string]interface{} `json:"details,omitempty"`
-
-	// Error Human-readable error message
-	Error     *string   `json:"error,omitempty"`
-	RunId     string    `json:"runId"`
-	Status    NodeState `json:"status"`
-	Timestamp time.Time `json:"timestamp"`
+	AssignmentVersion *int        `json:"assignmentVersion,omitempty"`
+	Attempt           *int        `json:"attempt,omitempty"`
+	Details           *JsonObject `json:"details,omitempty"`
+	Error             *string     `json:"error,omitempty"`
+	RunId             string      `json:"runId"`
+	Status            NodeState   `json:"status"`
+	Timestamp         time.Time   `json:"timestamp"`
 }
 
-// SteppedLoadProfile defines model for SteppedLoadProfile.
+// SteppedLoadProfile Ступенчатая нагрузка — RPS меняется дискретно: от `startRps` к `endRps` за `stepCount` шагов; каждый шаг длится `stepWidthSeconds`.
 type SteppedLoadProfile struct {
-	EndRps           float32                       `json:"endRps"`
-	ProfileType      SteppedLoadProfileProfileType `json:"profileType"`
-	StartRps         float32                       `json:"startRps"`
-	StepCount        int                           `json:"stepCount"`
-	StepWidthSeconds float32                       `json:"stepWidthSeconds"`
+	// EndRps RPS на последней ступени (линейная интерполяция по ступеням).
+	EndRps      float32                       `json:"endRps"`
+	ProfileType SteppedLoadProfileProfileType `json:"profileType"`
+
+	// StartRps RPS на первой ступени.
+	StartRps float32 `json:"startRps"`
+
+	// StepCount Число ступеней (шагов изменения нагрузки).
+	StepCount int `json:"stepCount"`
+
+	// StepWidthSeconds Длительность одной ступени (секунды).
+	StepWidthSeconds float32 `json:"stepWidthSeconds"`
 }
 
 // SteppedLoadProfileProfileType defines model for SteppedLoadProfile.ProfileType.
@@ -307,21 +440,54 @@ type Task struct {
 	Url         string   `json:"url"`
 }
 
-// UniformLoadProfile defines model for UniformLoadProfile.
+// UniformLoadProfile Равномерная нагрузка — постоянный целевой RPS на протяжении фазы.
 type UniformLoadProfile struct {
+	// DurationSeconds How long this uniform phase lasts (seconds).
 	DurationSeconds float32                       `json:"durationSeconds"`
 	ProfileType     UniformLoadProfileProfileType `json:"profileType"`
-	TargetRps       float32                       `json:"targetRps"`
+
+	// TargetRps Target requests per second for this method.
+	TargetRps float32 `json:"targetRps"`
 }
 
 // UniformLoadProfileProfileType defines model for UniformLoadProfile.ProfileType.
 type UniformLoadProfileProfileType string
 
+// ActorHeader defines model for ActorHeader.
+type ActorHeader = string
+
+// LimitQuery defines model for LimitQuery.
+type LimitQuery = int
+
+// NodeIdPath defines model for NodeIdPath.
+type NodeIdPath = string
+
+// RunIdPath defines model for RunIdPath.
+type RunIdPath = string
+
 // BadRequest defines model for BadRequest.
 type BadRequest = ErrorResponse
 
+// Conflict defines model for Conflict.
+type Conflict = ErrorResponse
+
 // InternalServerError defines model for InternalServerError.
 type InternalServerError = ErrorResponse
+
+// NotFound defines model for NotFound.
+type NotFound = ErrorResponse
+
+// LoadConfigurationParams defines parameters for LoadConfiguration.
+type LoadConfigurationParams struct {
+	// XActor Optional actor name recorded as the initiator of the run.
+	XActor *ActorHeader `json:"X-Actor,omitempty"`
+}
+
+// ListRunsParams defines parameters for ListRuns.
+type ListRunsParams struct {
+	// Limit Maximum number of recent runs to return.
+	Limit *LimitQuery `form:"limit,omitempty" json:"limit,omitempty"`
+}
 
 // LoadConfigurationJSONRequestBody defines body for LoadConfiguration for application/json ContentType.
 type LoadConfigurationJSONRequestBody = LoadConfigurationRequest
@@ -483,18 +649,27 @@ func (t *LoadProfile) UnmarshalJSON(b []byte) error {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// Load configuration and dispatch run
+	// Create a new run from the provided load configuration
 	// (POST /api/v1/controller/load-configuration)
-	LoadConfiguration(w http.ResponseWriter, r *http.Request)
+	LoadConfiguration(w http.ResponseWriter, r *http.Request, params LoadConfigurationParams)
 	// Register or refresh node heartbeat
 	// (POST /api/v1/controller/nodes/{nodeId}/heartbeat)
-	RegisterNodeHeartbeat(w http.ResponseWriter, r *http.Request, nodeId string)
+	RegisterNodeHeartbeat(w http.ResponseWriter, r *http.Request, nodeId NodeIdPath)
 	// Report a state transition from a load node
 	// (POST /api/v1/controller/nodes/{nodeId}/status)
-	UpdateNodeStatus(w http.ResponseWriter, r *http.Request, nodeId string)
-	// Start a prepared run on all ready nodes
+	UpdateNodeStatus(w http.ResponseWriter, r *http.Request, nodeId NodeIdPath)
+	// List recent runs
+	// (GET /api/v1/controller/runs)
+	ListRuns(w http.ResponseWriter, r *http.Request, params ListRunsParams)
+	// Get run details
+	// (GET /api/v1/controller/runs/{runId})
+	GetRun(w http.ResponseWriter, r *http.Request, runId RunIdPath)
+	// Get run results if available
+	// (GET /api/v1/controller/runs/{runId}/results)
+	GetRunResults(w http.ResponseWriter, r *http.Request, runId RunIdPath)
+	// Start a prepared run on selected load nodes
 	// (POST /api/v1/controller/runs/{runId}/start)
-	StartRun(w http.ResponseWriter, r *http.Request, runId string)
+	StartRun(w http.ResponseWriter, r *http.Request, runId RunIdPath)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -509,14 +684,40 @@ type MiddlewareFunc func(http.Handler) http.Handler
 // LoadConfiguration operation middleware
 func (siw *ServerInterfaceWrapper) LoadConfiguration(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
 
 	r = r.WithContext(ctx)
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params LoadConfigurationParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Actor" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Actor")]; found {
+		var XActor ActorHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Actor", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Actor", valueList[0], &XActor, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Actor", Err: err})
+			return
+		}
+
+		params.XActor = &XActor
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.LoadConfiguration(w, r)
+		siw.Handler.LoadConfiguration(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -532,7 +733,7 @@ func (siw *ServerInterfaceWrapper) RegisterNodeHeartbeat(w http.ResponseWriter, 
 	var err error
 
 	// ------------- Path parameter "nodeId" -------------
-	var nodeId string
+	var nodeId NodeIdPath
 
 	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", r.PathValue("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
@@ -563,7 +764,7 @@ func (siw *ServerInterfaceWrapper) UpdateNodeStatus(w http.ResponseWriter, r *ht
 	var err error
 
 	// ------------- Path parameter "nodeId" -------------
-	var nodeId string
+	var nodeId NodeIdPath
 
 	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", r.PathValue("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
@@ -588,13 +789,108 @@ func (siw *ServerInterfaceWrapper) UpdateNodeStatus(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListRuns operation middleware
+func (siw *ServerInterfaceWrapper) ListRuns(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRunsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRuns(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRun operation middleware
+func (siw *ServerInterfaceWrapper) GetRun(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "runId" -------------
+	var runId RunIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", r.PathValue("runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRun(w, r, runId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRunResults operation middleware
+func (siw *ServerInterfaceWrapper) GetRunResults(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "runId" -------------
+	var runId RunIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", r.PathValue("runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRunResults(w, r, runId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StartRun operation middleware
 func (siw *ServerInterfaceWrapper) StartRun(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 
 	// ------------- Path parameter "runId" -------------
-	var runId string
+	var runId RunIdPath
 
 	err = runtime.BindStyledParameterWithOptions("simple", "runId", r.PathValue("runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
 	if err != nil {
@@ -742,6 +1038,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/controller/load-configuration", wrapper.LoadConfiguration)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/controller/nodes/{nodeId}/heartbeat", wrapper.RegisterNodeHeartbeat)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/controller/nodes/{nodeId}/status", wrapper.UpdateNodeStatus)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/controller/runs", wrapper.ListRuns)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/controller/runs/{runId}", wrapper.GetRun)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/controller/runs/{runId}/results", wrapper.GetRunResults)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/controller/runs/{runId}/start", wrapper.StartRun)
 
 	return m
@@ -750,38 +1049,64 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
-	"AAAA///7rse4TiEAAA==",
+	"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",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

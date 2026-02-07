@@ -32,6 +32,9 @@ type NodeClient interface {
 
 type ControllerStore interface {
 	CreateRun(ctx context.Context, input postgres.CreateRunInput) (postgres.CreateRunResult, error)
+	ListRuns(ctx context.Context, options postgres.ListRunsOptions) ([]postgres.RunSummary, error)
+	GetRunDetails(ctx context.Context, runID string) (postgres.RunDetails, error)
+	GetRunResults(ctx context.Context, runID string) (postgres.RunResults, error)
 	GetRunOrchestrationState(ctx context.Context, runID string) (postgres.RunOrchestrationState, error)
 	UpdateRunLifecycle(ctx context.Context, input postgres.UpdateRunLifecycleInput) error
 	ListNodes(ctx context.Context, options postgres.ListNodesOptions) ([]postgres.NodeRecord, error)
@@ -87,7 +90,18 @@ type Config struct {
 	Now                 func() time.Time
 }
 
-func NewLoadConfigurationService(cfg Config) *LoadConfigurationService {
+func NewLoadConfigurationService(input any) *LoadConfigurationService {
+	var cfg Config
+
+	switch typed := input.(type) {
+	case Config:
+		cfg = typed
+	case ControllerStore:
+		cfg = Config{Store: typed}
+	default:
+		panic(fmt.Sprintf("unsupported LoadConfigurationService config type %T", input))
+	}
+
 	readyTimeoutSeconds := cfg.ReadyTimeoutSeconds
 	if readyTimeoutSeconds <= 0 {
 		readyTimeoutSeconds = defaultReadyTimeoutSeconds
@@ -133,11 +147,20 @@ func (s *LoadConfigurationService) LoadConfiguration(
 		return controllerapi.LoadConfigurationResponse{}, "", fmt.Errorf("persist load configuration: %w", err)
 	}
 
-	if err := s.dispatchRun(ctx, result.RunID, req); err != nil {
-		return controllerapi.LoadConfigurationResponse{}, "", err
+	if s.publisher != nil || s.nodeClient != nil {
+		if s.publisher == nil || s.nodeClient == nil {
+			return controllerapi.LoadConfigurationResponse{}, "", errors.New("run orchestration requires both assignment publisher and node client")
+		}
+
+		if err := s.dispatchRun(ctx, result.RunID, req); err != nil {
+			return controllerapi.LoadConfigurationResponse{}, "", err
+		}
 	}
 
-	return controllerapi.LoadConfigurationResponse{Tasks: result.TaskIDs}, result.RunID, nil
+	return controllerapi.LoadConfigurationResponse{
+		RunId: result.RunID,
+		Tasks: result.TaskIDs,
+	}, result.RunID, nil
 }
 
 func (s *LoadConfigurationService) RegisterNodeHeartbeat(
@@ -231,7 +254,7 @@ func (s *LoadConfigurationService) StartRun(
 		return controllerapi.StartRunResponse{}, err
 	}
 
-	return controllerapi.StartRunResponse{Status: controllerapi.StartRunResponseStatusStarting}, nil
+	return controllerapi.StartRunResponse{Status: controllerapi.Starting}, nil
 }
 
 func (s *LoadConfigurationService) dispatchRun(
@@ -770,15 +793,31 @@ func summarizeMetrics(metrics NodeMetrics) (int64, int64, int64) {
 	return total, successful, failed
 }
 
-func cloneMap(input *map[string]any) map[string]any {
-	if input == nil || len(*input) == 0 {
+func cloneMap(input any) map[string]any {
+	switch typed := input.(type) {
+	case nil:
+		return map[string]any{}
+	case *map[string]any:
+		if typed == nil || len(*typed) == 0 {
+			return map[string]any{}
+		}
+		cloned := make(map[string]any, len(*typed))
+		for key, value := range *typed {
+			cloned[key] = value
+		}
+		return cloned
+	case *controllerapi.JsonObject:
+		if typed == nil || len(*typed) == 0 {
+			return map[string]any{}
+		}
+		cloned := make(map[string]any, len(*typed))
+		for key, value := range *typed {
+			cloned[key] = value
+		}
+		return cloned
+	default:
 		return map[string]any{}
 	}
-	cloned := make(map[string]any, len(*input))
-	for key, value := range *input {
-		cloned[key] = value
-	}
-	return cloned
 }
 
 func cloneStringPtr(input *string) *string {

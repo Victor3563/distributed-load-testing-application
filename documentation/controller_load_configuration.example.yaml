@@ -1,0 +1,36 @@
+tasks:
+  - name: get-users
+    description: Check the users endpoint under uniform load
+    url: https://example.com/api/users
+    methods:
+      - method: GET
+        queryParameters:
+          - name: limit
+            value: "50"
+        body: {}
+        headers:
+          - name: Accept
+            value: application/json
+        loadProfile:
+          profileType: uniform
+          targetRps: 25
+          durationSeconds: 30
+  - name: create-order
+    description: Create an order with a short spike profile
+    url: https://example.com/api/orders
+    methods:
+      - method: POST
+        body:
+          userId: 42
+          items:
+            - sku: BOOK-1
+              quantity: 1
+        headers:
+          - name: Content-Type
+            value: application/json
+        loadProfile:
+          profileType: spike
+          baseRps: 5
+          spikeRps: 30
+          spikeDurationSeconds: 10
+          cooldownDurationSeconds: 20

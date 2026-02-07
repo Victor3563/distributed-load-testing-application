@@ -300,6 +300,200 @@ func (r *Repository) ListRuns(ctx context.Context, options ListRunsOptions) ([]R
 	return runs, nil
 }
 
+func (r *Repository) GetRunDetails(ctx context.Context, runID string) (RunDetails, error) {
+	const query = `SELECT
+		r.id::text,
+		r.status::text,
+		r.configuration_version,
+		r.configuration_hash,
+		r.scenario_version,
+		r.requested_by,
+		r.ready_timeout_seconds,
+		COUNT(t.id) AS task_count,
+		r.expected_node_count,
+		r.selected_node_count,
+		r.metadata,
+		r.result_summary,
+		r.original_payload,
+		r.created_at,
+		r.scheduled_at,
+		r.started_at,
+		r.finished_at,
+		r.cancelled_at,
+		r.start_command_sent_at
+	FROM controller_runs r
+	LEFT JOIN controller_run_tasks t ON t.run_id = r.id
+	WHERE r.id = $1::uuid
+	GROUP BY r.id`
+
+	var (
+		run           RunDetails
+		metadataJSON  []byte
+		resultSummary []byte
+		configuration []byte
+	)
+
+	err := r.pool.QueryRow(ctx, query, runID).Scan(
+		&run.ID,
+		&run.Status,
+		&run.ConfigurationVersion,
+		&run.ConfigurationHash,
+		&run.ScenarioVersion,
+		&run.RequestedBy,
+		&run.ReadyTimeoutSeconds,
+		&run.TaskCount,
+		&run.ExpectedNodeCount,
+		&run.SelectedNodeCount,
+		&metadataJSON,
+		&resultSummary,
+		&configuration,
+		&run.CreatedAt,
+		&run.ScheduledAt,
+		&run.StartedAt,
+		&run.FinishedAt,
+		&run.CancelledAt,
+		&run.StartCommandSentAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunDetails{}, ErrRunNotFound
+	}
+	if err != nil {
+		return RunDetails{}, fmt.Errorf("query run details: %w", err)
+	}
+
+	if err := json.Unmarshal(configuration, &run.Configuration); err != nil {
+		return RunDetails{}, fmt.Errorf("decode run configuration: %w", err)
+	}
+
+	run.Metadata, err = decodeJSONObject(metadataJSON)
+	if err != nil {
+		return RunDetails{}, fmt.Errorf("decode run metadata: %w", err)
+	}
+
+	run.ResultSummary, err = decodeJSONObject(resultSummary)
+	if err != nil {
+		return RunDetails{}, fmt.Errorf("decode run result summary: %w", err)
+	}
+
+	return run, nil
+}
+
+func (r *Repository) GetRunResults(ctx context.Context, runID string) (RunResults, error) {
+	const runQuery = `SELECT
+		r.id::text,
+		r.status::text,
+		rr.run_id IS NOT NULL AS result_available,
+		rr.final_status::text,
+		rr.total_requests,
+		rr.successful_requests,
+		rr.failed_requests,
+		COALESCE(rr.summary, '{}'::jsonb),
+		COALESCE(rr.artifacts, '{}'::jsonb),
+		rr.completed_at
+	FROM controller_runs r
+	LEFT JOIN controller_run_results rr ON rr.run_id = r.id
+	WHERE r.id = $1::uuid`
+
+	var (
+		results       RunResults
+		finalStatus   *string
+		summaryJSON   []byte
+		artifactsJSON []byte
+	)
+
+	err := r.pool.QueryRow(ctx, runQuery, runID).Scan(
+		&results.RunID,
+		&results.Status,
+		&results.ResultAvailable,
+		&finalStatus,
+		&results.TotalRequests,
+		&results.SuccessfulRequests,
+		&results.FailedRequests,
+		&summaryJSON,
+		&artifactsJSON,
+		&results.CompletedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunResults{}, ErrRunNotFound
+	}
+	if err != nil {
+		return RunResults{}, fmt.Errorf("query run results: %w", err)
+	}
+
+	results.FinalStatus = finalStatus
+	results.Summary, err = decodeJSONObject(summaryJSON)
+	if err != nil {
+		return RunResults{}, fmt.Errorf("decode run results summary: %w", err)
+	}
+	results.Artifacts, err = decodeJSONObject(artifactsJSON)
+	if err != nil {
+		return RunResults{}, fmt.Errorf("decode run results artifacts: %w", err)
+	}
+
+	const nodeResultsQuery = `SELECT
+		n.node_key,
+		n.display_name,
+		n.advertised_addr,
+		nrr.final_state::text,
+		nrr.total_requests,
+		nrr.successful_requests,
+		nrr.failed_requests,
+		nrr.summary,
+		nrr.artifacts,
+		nrr.report_location,
+		nrr.completed_at
+	FROM controller_node_run_results nrr
+	INNER JOIN controller_nodes n ON n.id = nrr.node_id
+	WHERE nrr.run_id = $1::uuid
+	ORDER BY n.node_key ASC`
+
+	rows, err := r.pool.Query(ctx, nodeResultsQuery, runID)
+	if err != nil {
+		return RunResults{}, fmt.Errorf("query node run results: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var (
+			node          NodeRunResult
+			nodeSummary   []byte
+			nodeArtifacts []byte
+		)
+
+		if err := rows.Scan(
+			&node.NodeKey,
+			&node.DisplayName,
+			&node.AdvertisedAddr,
+			&node.FinalState,
+			&node.TotalRequests,
+			&node.SuccessfulRequests,
+			&node.FailedRequests,
+			&nodeSummary,
+			&nodeArtifacts,
+			&node.ReportLocation,
+			&node.CompletedAt,
+		); err != nil {
+			return RunResults{}, fmt.Errorf("scan node run result: %w", err)
+		}
+
+		node.Summary, err = decodeJSONObject(nodeSummary)
+		if err != nil {
+			return RunResults{}, fmt.Errorf("decode node result summary: %w", err)
+		}
+		node.Artifacts, err = decodeJSONObject(nodeArtifacts)
+		if err != nil {
+			return RunResults{}, fmt.Errorf("decode node result artifacts: %w", err)
+		}
+
+		results.NodeResults = append(results.NodeResults, node)
+	}
+	if err := rows.Err(); err != nil {
+		return RunResults{}, fmt.Errorf("iterate node run results: %w", err)
+	}
+
+	return results, nil
+}
+
 func (r *Repository) GetRunOrchestrationState(ctx context.Context, runID string) (RunOrchestrationState, error) {
 	const query = `SELECT
 		id::text,
@@ -991,6 +1185,22 @@ func unmarshalJSONObject(data []byte) (map[string]any, error) {
 	}
 
 	return value, nil
+}
+
+func decodeJSONObject(raw []byte) (controllerapi.JsonObject, error) {
+	if len(raw) == 0 {
+		return controllerapi.JsonObject{}, nil
+	}
+
+	var result controllerapi.JsonObject
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	if result == nil {
+		return controllerapi.JsonObject{}, nil
+	}
+
+	return result, nil
 }
 
 func extractLoadProfileType(loadProfile controllerapi.LoadProfile) (string, error) {
